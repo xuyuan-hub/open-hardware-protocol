@@ -1,5 +1,15 @@
 # 版本记录
 
+## v1.1.0
+
+项目更名为 Open Hardware Protocol。保留 1.0 登记标识、Python 包名与旧命令。新命令为 `open-hardware` 和 `open-hardware-local`。
+
+- 新增 CUPS 和 Windows GDI 标签驱动、共享纸型路由、同号去重与 IPP 任务核对。
+- 新增安衡格式串口秤、连续和应答模式、稳定净重检查以及独立的串口扫码适配器。
+- 新增外置 UVC 相机的拍照与单帧二维码识别。照片留在本地。
+- 发布 macOS、Linux 和 Windows 脱敏配置及离线标签预览命令。驱动依赖通过 `.[bench]` 安装。
+- 运行 25 项自动化测试。系统接口部分使用模拟实现，未进行实机验收。详见[验证范围](docs/validation.md)。
+
 ## v1.0.0
 
 首个公开版本。登记协议标识为 `stx2.hardware/1.0`。

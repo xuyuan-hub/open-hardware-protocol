@@ -1,4 +1,4 @@
-# STX2 Hardware Protocol 1.0
+# Open Hardware Protocol 1.0
 
 **标识** `stx2.hardware/1.0`　**首个发行版** `v1.0.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
@@ -9,6 +9,9 @@ flowchart LR
     C[AI 或 MCP 客户端] <-->|stdio| G[工位网关]
     R[登记信息与授权] --> G
     G <--> J[(本机任务记录)]
+    G --> L[标签设备池] --> P2[CUPS 或 Windows 打印队列]
+    G <--> S[串口电子秤与扫码器]
+    G <--> V2[UVC 相机]
     G <-->|HTTP| P[OctoPrint 或 Moonraker]
     G <-->|WebSocket| B[rosbridge]
     B <-->|ROS 2 Action| A[移动机器人或机械臂]
@@ -23,7 +26,7 @@ flowchart LR
 | [登记记录](../stx2_hw/schemas/registration.schema.json) | 每个目标有稳定的 `target_id`、`target_kind`、类型、名称、位置、说明、修订号与功能绑定。设备有工位 ID、连接类型、厂商及型号，未知厂商或型号填 null |
 | [功能模板](../stx2_hw/schemas/capability.schema.json) | 同类功能按名称和语义版本共享。名称以主版本结尾，例如 `mobile_navigate_v1`。标明模式、副作用、能否取消、输入、输出和错误 |
 | [状态快照](../stx2_hw/schemas/status.schema.json) | 记录工位、设备和就绪状态、采样时间、失效时间及来源。无法确定设备在线时使用 null。过期数据不能作为执行依据 |
-| 动作记录 | 业务调用方生成 UUID 格式的 `request_id`。网关持久保存目标、参数、功能、版本、状态、时间和证据。模型的 JSON-RPC 消息编号独立于动作编号 |
+| 动作记录 | 业务调用方生成 UUID 格式的 `request_id`。网关持久保存目标、功能、版本、状态、时间和证据。标签请求保存参数摘要以核对重放，其余动作保留请求参数。模型的 JSON-RPC 消息编号独立于动作编号 |
 
 一个 `device` 表示一台实物，一个 `pool` 表示一个逻辑队列。池的实体成员用 `via_pool` 指定路由。改变工位、能力限制、预设轨迹或绑定时增加 `revision`，换设备使用新 ID。状态变化不修改版本号。网关按本机配置启动时载入设备，同类新设备可以复用一个工具。
 
@@ -39,7 +42,7 @@ flowchart LR
 | `get_device_job` | `request_id` | 按原号查询队列、目标、实际执行设备、结果和证据 |
 | `cancel_device_job` | `request_id` | 对支持取消的本会话目标提出请求。收到 `cancel_requested` 后继续查最终结果 |
 
-每个功能按自己的名字成为一个 MCP 工具。外层字段是 `target_id`、`revision` 和 `params`。动作与任务还需要 `request_id`，事件可传 `cursor`。所有额外字段默认拒绝。调用方先检查 `simulation`、`control_enabled` 与 `tools/list`。只读模式不会发布写工具；目录依然能描述设备支持的动作。
+每个功能按自己的名字成为一个 MCP 工具。外层字段是 `target_id`、`revision` 和 `params`。动作与任务还需要 `request_id`，事件可传 `cursor`。所有额外字段默认拒绝。调用方先检查 `simulation`、`control_enabled` 与 `tools/list`。只读模式只发布查询工具。目录依然会描述设备支持的动作。已授权的电子秤查询可读取串口，在应答模式下发送只读的 R 指令。
 
 | 模式 | 意义 | 示例 |
 | --- | --- | --- |
@@ -51,6 +54,10 @@ flowchart LR
 参数须同时满足功能的 `inputSchema` 和登记记录的 `inputConstraints`。实例只能收紧约束。绑定版本须与模板完全一致。工具输入可包含数值、数组、嵌套对象、枚举和条件组合。单位在字段名或 `x-unit` 中标出。JSON Schema 的 default 不自动填充。实例限制支持字段选择、枚举、常量、上下界、步长和长度限制。实际动作在驱动里还有设备状态检查。
 
 例如，机械臂的对外参数是 `{"trajectory":"inspect"}`。工位把名字映射为一条已验证的轨迹。调用方不能在本次请求追加关节角、速度、文件路径或脚本。修改轨迹后应递增设备修订号。
+
+### 本机外设
+
+[外设指南](bench.md)包含可直接运行的示例。打印机以实体登记并通过 `via_pool` 关联设备池，打印动作只挂在池上。称重是无任务号的即时查询。相机可以同时登记拍照和单次扫码。使用 `get_device_job` 读取照片引用或扫码结果。
 
 ### 回执示例
 
@@ -77,7 +84,7 @@ flowchart LR
 
 本地 SQLite 文件与工位配置同目录、同名，扩展名为 `.sqlite3`。同一工位的调用应共用同一个记录库。模拟模式只在单个进程内保留任务。不要让多个控制系统同时管理同一设备。
 
-- 同号同参数会返回已存记录。同号改内容会触发 `REQUEST_CONFLICT`。新动作如遇 `DEVICE_BUSY`，先查前一个任务。已更改修订的旧任务仍可按原号查询。
+- 同号同参数会返回已存记录。尚未派发的标签在 `queued` 且未占用时可用原号原参数再次匹配。查询回执不会派发。同号改内容会触发 `REQUEST_CONFLICT`。新动作如遇 `DEVICE_BUSY`，先查前一个任务。已更改修订的旧任务仍可按原号查询。
 - 控制器回执丢失、动作中断或超时可能留下 `review`。进程突然退出还可能留下 `queued`、`submitted` 或 `running` 的占用记录。网关不会自动重发。掉线时设备可能仍在运动。
 - 先由现场人员确认设备和调度系统的实际状态，停止使用同一记录库的网关进程。只有在确定可恢复后，由运维人员执行 `python -m stx2_hw --config /path/to/station.json --release-held UUID`。该命令只解除对应本地占用，保留原号、记录人工处置，不向设备发命令。
 - 设备没有提供事务保证时，协议不能保证物理操作恰好执行一次。不得通过删除数据库或更换请求号来处理回执丢失。
@@ -87,5 +94,5 @@ flowchart LR
 1. 先判断已有功能能否表达目标操作。只增加同类实例时复制配置项，填写新的编号、位置、连接和允许的参数。修改后运行 `--check` 并重启网关。
 2. 新增功能时，把符合模板结构的文件放入 [capabilities](../stx2_hw/capabilities)。变更单位、必填字段含义或副作用时提升主版本。
 3. 在 [station.py](../stx2_hw/station.py) 登记驱动与能力的映射，限制本地配置字段。用 [protocol.py](../stx2_hw/protocol.py) 校验绑定，按名称生成 MCP 输入与输出。
-4. 在 [drivers](../stx2_hw/drivers) 实现只读和执行路径，在 [server.py](../stx2_hw/server.py) 明确分发。当前内置驱动每个实例绑定一种动作，公共登记模型允许同一设备挂多个能力。接入多功能驱动时按绑定名称分派，不能从设备下发任意可执行命令。
+4. 在 [drivers](../stx2_hw/drivers) 实现只读和执行路径，在 [server.py](../stx2_hw/server.py) 明确分发。同一设备可挂多个能力，例如相机的拍照和扫码。外设登记逻辑见 [bench.py](../stx2_hw/bench.py)。接入多功能驱动时按绑定名称分派，不能从设备下发任意可执行命令。
 5. 添加模拟实例、成功和失败回执、断连与重复请求测试。机型验收时记录型号、固件、后端、测试动作和物理证据。通过验收后再更新支持等级。

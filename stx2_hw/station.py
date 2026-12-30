@@ -4,7 +4,7 @@ import math
 import re
 from urllib.parse import urlsplit
 
-from . import PROTOCOL
+from . import PROTOCOL, bench
 from .protocol import load, load_catalog
 
 # Public device type, connection, capability and permitted transport schemes.
@@ -72,6 +72,8 @@ def validate_presets(d):
 
 def registration(d):
     kind = d.get("driver")
+    if kind in bench.LOCAL:
+        return bench.registration(d)
     require(kind in DRIVERS, "driver")
     required = PUBLIC | {"driver", "endpoint", "permit"}
     require(required <= d.keys() <= required | EXTRA[kind], "keys")
@@ -136,11 +138,16 @@ def station(config):
     devices = config["devices"]
     require(isinstance(devices, list) and devices, "devices")
     entries = [registration(d) for d in devices]
+    bench.connect_pools(entries, devices)
     caps, targets = load_catalog(entries)
     aliases = set()
     for d in devices:
         # One binding per actuator within this station.
-        key = (d["endpoint"].rstrip("/"), d.get("action"), d.get("serial"))
+        key = (
+            bench.key(d)
+            if d["driver"] in bench.LOCAL
+            else (d["endpoint"].rstrip("/"), d.get("action"), d.get("serial"))
+        )
         require(key not in aliases, "duplicate endpoint")
         aliases.add(key)
     return caps, targets, {d["target_id"]: d for d in devices}

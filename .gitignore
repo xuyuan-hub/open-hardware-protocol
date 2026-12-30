@@ -12,3 +12,12 @@ local/
 .ruff_cache/
 .pytest_cache/
 .DS_Store
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.artifacts/
+*.local.json
+station.json
+!stx2_hw/examples/station.json

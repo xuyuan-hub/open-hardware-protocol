@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stx2-hardware-protocol"
-version = "1.0.0"
+version = "1.1.0"
 description = "Capability-based hardware discovery and control via MCP, with local device adapters"
 readme = "README.md"
 license = "MIT"
@@ -17,14 +17,31 @@ dependencies = [
   "paho-mqtt>=2.1,<3",
 ]
 
+[project.optional-dependencies]
+bench = [
+  "pyserial>=3.5,<4",
+  "pillow>=10",
+  "zxing-cpp>=3.0,<4",
+  "opencv-python-headless>=4.9,<5; sys_platform != 'darwin'",
+  "pywin32>=306; sys_platform == 'win32'",
+  "pypdfium2>=4.30,<6; sys_platform == 'win32'",
+]
+test = ["pypdfium2>=4.30,<6"]
+
+[project.urls]
+Repository = "https://github.com/xuyuan-hub/open-hardware-protocol"
+Documentation = "https://github.com/xuyuan-hub/open-hardware-protocol/tree/main/docs"
+
 [project.scripts]
+open-hardware = "stx2_hw.__main__:main"
+open-hardware-local = "stx2_hw.local:main"
 stx2-hardware = "stx2_hw.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["stx2_hw*"]
 
 [tool.setuptools.package-data]
-stx2_hw = ["schemas/*.json", "capabilities/*.json", "examples/*.json"]
+stx2_hw = ["schemas/*.json", "capabilities/*.json", "examples/*.json", "drivers/*.swift"]
 
 [tool.ruff]
 line-length = 108

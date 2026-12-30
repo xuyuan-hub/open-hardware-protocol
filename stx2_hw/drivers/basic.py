@@ -16,7 +16,11 @@ def env(cfg, key):
         return None
     value = os.getenv(cfg[key])
     if not value:
-        raise Refused("CREDENTIAL_UNAVAILABLE")
+        raise Refused(
+            "BINDING_MISSING"
+            if key in {"port_env", "queue_env", "device_uri_env", "camera_env"}
+            else "CREDENTIAL_UNAVAILABLE"
+        )
     return value
 
 

@@ -1,5 +1,6 @@
 """Host-side idempotency and per-target exclusion shared by MCP processes."""
 
+import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -54,19 +55,24 @@ class Journal:
         tid = data["target_id"]
         rid = str(UUID(data["request_id"]))
         body = serialize([name, {**data, "request_id": rid}])
+        label = name == "label_print_v1"
+        if label:
+            # Avoid retaining the actual list of codes in the journal.
+            body = "label-sha256:" + hashlib.sha256(body.encode()).hexdigest()
         with self.db() as db:
-            previous = db.execute("SELECT body,reply FROM jobs WHERE id=?", (rid,)).fetchone()
+            previous = db.execute("SELECT body,reply,held FROM jobs WHERE id=?", (rid,)).fetchone()
             if previous:
                 if previous[0] != body:
                     raise ValueError("REQUEST_CONFLICT")
-                return json.loads(previous[1]), False
-            if db.execute("SELECT 1 FROM jobs WHERE target=? AND held=1", (tid,)).fetchone():
+                stored = json.loads(previous[1])
+                return stored, label and not previous[2] and stored["state"] == "queued"
+            if not label and db.execute("SELECT 1 FROM jobs WHERE target=? AND held=1", (tid,)).fetchone():
                 raise ValueError("DEVICE_BUSY")
             out = {
                 "simulation": False,
                 "request_id": rid,
                 "target_id": tid,
-                "actual_device_id": tid,
+                "actual_device_id": None if label else tid,
                 "revision": data["revision"],
                 "capability": name,
                 "observed_at": now(),
@@ -74,8 +80,33 @@ class Journal:
                 "evidence": "dispatch_pending",
                 "result": None,
             }
-            db.execute("INSERT INTO jobs VALUES(?,?,?,?,1)", (rid, tid, body, serialize(out)))
+            if label:
+                out.update(state="queued", evidence="local_queue")
+            db.execute(
+                "INSERT INTO jobs VALUES(?,?,?,?,?)", (rid, tid, body, serialize(out), int(not label))
+            )
             return out, True
+
+    def claim_label(self, receipt):
+        """Single atomic winner even across processes. A crash while sending must block a replay."""
+        rid = receipt["request_id"]
+        with self.db() as db:
+            raw, held = db.execute("SELECT reply,held FROM jobs WHERE id=?", (rid,)).fetchone()
+            if held or json.loads(raw)["state"] != "queued":
+                return False
+            if db.execute(
+                "SELECT 1 FROM jobs WHERE target=? AND held=1", (receipt["target_id"],)
+            ).fetchone():
+                return False
+            claimed = {
+                **receipt,
+                "state": "running",
+                "evidence": "selecting_printer",
+                "observed_at": now(),
+                "result": None,
+            }
+            db.execute("UPDATE jobs SET held=1,reply=? WHERE id=?", (serialize(claimed), rid))
+            return True
 
     def save(self, reply, held):
         with self.db() as db:

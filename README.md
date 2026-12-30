@@ -1,16 +1,30 @@
-# STX2 Hardware Protocol
+# Open Hardware Protocol
 
-**v1.0.0** · `stx2.hardware/1.0` · Python 3.11+ · [MIT](LICENSE)
+**[v1.1.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v1.1.0)** · [协议 1.0](docs/protocol.md) · Python 3.11+ · [MIT](LICENSE)
 
 通过一个 MCP 服务发现硬件，读取位置和能力，校验参数，提交任务，再用请求号查看结果。设备协议留在工位侧，模型只看得到现场允许的动作和参数。
 
-One MCP endpoint for 3D printers, mobile robots and robot arms. Six local adapters, a simulator and versioned JSON Schemas. **Simulation by default.** Hardware control requires both a station allowlist and an explicit startup flag.
+One MCP gateway for label printers, serial scales, cameras, scanners, 3D printers, mobile robots and robot arms. Includes a simulator and versioned JSON Schemas. **Simulation by default.** Hardware control requires both a station allowlist and an explicit startup flag.
 
-[快速上手](#快速上手) · [协议规范](docs/protocol.md) · [设备接入与资料](docs/adapters.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+[快速上手](#快速上手) · [打印、称重与拍摄](docs/bench.md) · [协议规范](docs/protocol.md) · [设备接入与资料](docs/adapters.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
 
 ## 支持控制哪些硬件
 
-下表的六个适配器都包含实际通信代码，并通过了本机模拟设备的收发测试。**尚未逐款实机验收。** 型号举例表示可以据此检查接入条件。是否兼容取决于控制器实际开放的接口、固件版本和现场配置。
+表中均有可运行的驱动代码。**本版通过自动化测试，尚未逐款实机验收。** 型号供选型和核对接口使用。兼容性取决于设备输出格式、系统驱动、固件和现场配置。
+
+### 标签打印、称重、拍摄与扫码
+
+| 硬件 | 系统或通信协议 | 可调用的功能 | 当前边界 |
+| --- | --- | --- | --- |
+| 得力 DL-320 PRO 等系统标签机 | [CUPS](https://openprinting.github.io/cups/doc/man-lp.html)、IPP，macOS / Linux | 按纸宽与走纸长度选机、打印二维码和文字、查任务号及可用的 IPP 状态 | 需要系统打印队列。纸型由操作者登记。系统完成与出纸分开记录 |
+| Windows 标签机 | [Win32 GDI](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-startdocw)、系统打印队列 | 同一打印工具，核对驱动纸型、获取后台任务号 | 需要厂商驱动，暂不回读 Windows 作业状态 |
+| 安衡格式电子秤 | RS-232 / USB 转串口，8N1，ASCII | 连续输出或 R 应答，核验稳定净重，g / kg 转克 | 只接受约定的 ST,NT 帧。不调整秤的零点或皮重 |
+| 侧拍、俯拍 USB 相机 | UVC，macOS AVFoundation、Linux V4L2、Windows DirectShow | 按实例档位拍摄 JPEG / PNG，单帧读取二维码 | 使用自动曝光，图片留在本机。无法确定唯一二维码时拒绝选择 |
+| 串口扫码器 | USB CDC / RS-232，UTF-8 行协议 | 限时接收单个码 | 等待物理触发或设备自动识读。暂不含键盘模拟模式 |
+
+安装时使用 `.[bench]`。查看[本机驱动指南](docs/bench.md)、[驱动源码](stx2_hw/drivers)或选择配置示例 [macOS](stx2_hw/examples/bench.json) · [Linux](stx2_hw/examples/bench-linux.json) · [Windows](stx2_hw/examples/bench-windows.json)。
+
+### 3D 打印机、移动机器人与机械臂
 
 | 硬件和接入条件 | 通信协议 | 可调用的功能 | 当前边界 |
 | --- | --- | --- | --- |
@@ -23,17 +37,9 @@ One MCP endpoint for 3D printers, mobile robots and robot arms. Six local adapte
 
 接入同一类新设备只需增加登记记录。两台不同品牌的 3D 打印机共用 `print3d_control_v1`。给打印台 A 只授权暂停，给打印台 B 授权暂停和继续，AI 从 `describe_device` 就能看到区别。
 
-### 已定义的其他设备能力
+### 仍为离线示例
 
-下列是第一版同步发布的协议模板和离线示例。**公共网关没有打包这些设备的现场驱动**，安装后不能直接控制它们。已有工位可以对照模板实现连接，或继续使用原有服务。
-
-| 设备 | 对应接口或传输 | 模板能力 |
-| --- | --- | --- |
-| 标签打印机，如得力 DL-320 PRO | 共享打印队列，工位侧可用 CUPS / IPP | 按纸宽和走纸长度分配、查实际设备和系统回执 |
-| 电子秤、扫码器 | USB 转 RS-232、USB CDC | 读取稳定净重、单次扫码 |
-| 相机 | USB UVC | 选择实例支持的拍摄档位，返回图像引用 |
-| 控制板、传感器 | Modbus RTU 示例 | 定时补光、读取输入变化 |
-| 数粒机 | 模拟任务 | 目标值、容差、进度和取消 |
+物控板的定时补光、数字输入变化和数粒机任务目前只有功能定义与模拟实现。公共版尚未提供通用 Modbus 驱动、数粒机驱动或跨网注册服务器。
 
 [全部功能定义](stx2_hw/capabilities) · [设备和池的登记样例](stx2_hw/examples/registrations.json) · [14 个调用样例](stx2_hw/examples/calls.json)
 
@@ -42,23 +48,25 @@ One MCP endpoint for 3D printers, mobile robots and robot arms. Six local adapte
 无需设备即可运行。下列命令在项目根目录执行。Windows PowerShell 使用 `.venv\Scripts\Activate.ps1` 激活环境。
 
 ```sh
-git clone https://github.com/xuyuan-hub/stx2-hardware-protocol.git
-cd stx2-hardware-protocol
+git clone https://github.com/xuyuan-hub/open-hardware-protocol.git
+cd open-hardware-protocol
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install '.[bench]'
 python -m stx2_hw.demo
 python verify.py
 ```
+
+只需机器人或 3D 打印适配器时，可用 `python -m pip install .` 跳过本机外设依赖。
 
 演示通过进程内 MCP 客户端执行示例，输出都标记为 `simulation: true`。如要从自己的 MCP 客户端体验，添加以下 stdio 配置，把解释器换成上面虚拟环境的绝对路径。
 
 ```json
 {
   "mcpServers": {
-    "stx2-sim": {
-      "command": "/path/to/.venv/bin/python",
-      "args": ["-m", "stx2_hw"]
+    "hardware-sim": {
+      "command": "/path/to/.venv/bin/open-hardware",
+      "args": []
     }
   }
 }
@@ -81,13 +89,15 @@ python verify.py
 
 ## 接入实际设备
 
+打印机、电子秤、相机和扫码器直接看[外设接入步骤](docs/bench.md)。接入机器人与 3D 打印机时按下列步骤配置。
+
 1. 复制 [station.json](stx2_hw/examples/station.json) 到版本库外，保留实际设备。填写位置、控制端地址、允许的动作和预设。示例地址使用 `.invalid`，示例坐标和轨迹只用于模拟。
 2. 先执行下方第一行离线检查，再用第二行启动只读 MCP。stdio 服务由客户端启动并经标准输入输出通信。密钥通过本地环境变量提供。
 3. 按[接入指南](docs/adapters.md)逐台验收。经现场授权并确认设备侧保护有效后，才在客户端启动参数中增加 `--enable-control`。只开放 `permit` 内的动作。设为 `[]` 可保持单台设备只读。
 
 ```sh
-python -m stx2_hw --config /path/to/station.json --check
-python -m stx2_hw --config /path/to/station.json
+open-hardware --config /path/to/station.json --check
+open-hardware --config /path/to/station.json
 ```
 
 这是单工位、单操作者的参考实现。请在受管网络运行，勿向公网暴露设备端口。导航、关节轨迹、恢复打印均可能引起运动。软件暂停和取消不能替代急停。出现 `review` 时先在控制器上核实实际状态，[按原请求号处理](docs/protocol.md#结果不确定时)。
@@ -95,9 +105,10 @@ python -m stx2_hw --config /path/to/station.json
 ## 开发与验证
 
 ```sh
+python -m pip install '.[bench,test]'
 python -m unittest discover -s tests -v
 ```
 
-该命令仅在本地回环地址启动临时协议模拟器。新增驱动时，提交功能模板、脱敏登记、状态与执行代码、正常和异常回执测试，并同步更新上表。详见[开发约定](docs/protocol.md#扩展设备)。
+完整测试使用回环服务、虚拟串口、模拟系统接口和合成图像，[验证范围](docs/validation.md)列出了覆盖路径。新增驱动时，提交功能模板、脱敏登记、状态与执行代码、正常和异常回执测试，并同步更新上表。详见[开发约定](docs/protocol.md#扩展设备)。
 
-STX2 是独立的应用层协议。MCP 是模型侧入口。各厂商名称和链接用于说明接口兼容条件。
+Open Hardware Protocol 使用 MCP 作为模型侧入口。为兼容 v1.0.0，保留登记标识 `stx2.hardware/1.0`、原 Python 发行包名和 `python -m stx2_hw` 入口。各厂商名称和链接用于说明接口兼容条件。
