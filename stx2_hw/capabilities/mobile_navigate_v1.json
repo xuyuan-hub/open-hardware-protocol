@@ -1,0 +1,57 @@
+{
+  "name": "mobile_navigate_v1",
+  "version": "1.0.0",
+  "title": "前往登记站点",
+  "description": "向 ROS 2 Nav2 发一个已批准站点目标。通过任务号读取结果或请求取消。",
+  "target_kind": "device",
+  "mode": "job",
+  "effect": "actuate",
+  "cancellable": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "destination": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      }
+    },
+    "required": [
+      "destination"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "destination": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      },
+      "goal_status": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 6
+      },
+      "error_code": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "destination",
+      "goal_status",
+      "error_code"
+    ],
+    "additionalProperties": false
+  },
+  "errors": [
+    "NOT_READY",
+    "CONTROL_DISABLED",
+    "REQUEST_CONFLICT",
+    "DEVICE_BUSY",
+    "OUTCOME_UNKNOWN",
+    "ADAPTER_ERROR"
+  ]
+}

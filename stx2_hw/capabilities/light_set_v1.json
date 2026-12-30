@@ -1,0 +1,25 @@
+{
+  "name":"light_set_v1","version":"1.0.0","title":"设置补光亮度",
+  "description":"按命名通道设置绝对亮度。非零亮度须提供本地自动熄灯时间，0 表示立即熄灯。实际读回和设定值分别返回。",
+  "target_kind":"device","mode":"action","effect":"actuate","cancellable":false,
+  "inputSchema":{
+    "type":"object","additionalProperties":false,"required":["channel","brightness_pct"],
+    "properties":{
+      "channel":{"type":"string","minLength":1,"maxLength":40},
+      "brightness_pct":{"type":"integer","minimum":0,"maximum":100,"x-unit":"%"},
+      "duration_ms":{"type":"integer","minimum":1,"x-unit":"ms"}
+    },
+    "if":{"properties":{"brightness_pct":{"const":0}}},
+    "then":{"not":{"required":["duration_ms"]}},
+    "else":{"required":["duration_ms"]}
+  },
+  "outputSchema":{
+    "type":"object","additionalProperties":false,"required":["channel","set_pct","readback_pct"],
+    "properties":{
+      "channel":{"type":"string","minLength":1},
+      "set_pct":{"type":"integer","minimum":0,"maximum":100,"x-unit":"%"},
+      "readback_pct":{"type":["integer","null"],"minimum":0,"maximum":100,"x-unit":"%","description":"无硬件回读时为 null"}
+    }
+  },
+  "errors":["CHANNEL_DISABLED","INTERLOCK","OUTCOME_UNKNOWN"]
+}

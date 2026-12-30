@@ -1,0 +1,6 @@
+{
+  "target_id":"sample-printer-01","revision":1,
+  "observed_at":"2025-01-01T00:00:00Z","valid_until":"2025-01-01T00:00:20Z",
+  "source":"simulation","agent_online":true,"online":true,"ready":true,"reason":null,
+  "details":{"paper":{"width_mm":30,"feed_mm":20,"source":"workstation_registration"}}
+}

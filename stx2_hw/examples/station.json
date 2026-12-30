@@ -1,0 +1,148 @@
+{
+  "protocol": "stx2.hardware/1.0",
+  "devices": [
+    {
+      "driver": "octoprint",
+      "target_id": "print-a",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "3D 打印台 A",
+      "manufacturer": null,
+      "model": "OctoPrint",
+      "location": {
+        "label": "示例工位",
+        "position": "3D 打印台 A"
+      },
+      "endpoint": "https://octoprint.example.invalid",
+      "permit": [
+        "pause",
+        "resume",
+        "cancel"
+      ],
+      "key_env": "OCTOPRINT_API_KEY"
+    },
+    {
+      "driver": "moonraker",
+      "target_id": "print-b",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "3D 打印台 B",
+      "manufacturer": null,
+      "model": "Klipper",
+      "location": {
+        "label": "示例工位",
+        "position": "3D 打印台 B"
+      },
+      "endpoint": "https://moonraker.example.invalid",
+      "permit": [
+        "pause",
+        "resume",
+        "cancel"
+      ],
+      "key_env": "MOONRAKER_API_KEY"
+    },
+    {
+      "driver": "vda5050",
+      "target_id": "carrier-a",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "搬运车 A",
+      "manufacturer": "DemoMaker",
+      "model": "VDA 5050",
+      "location": {
+        "label": "示例工位",
+        "position": "搬运车 A"
+      },
+      "endpoint": "mqtts://fleet.example.invalid:8883",
+      "permit": [
+        "pause"
+      ],
+      "serial": "DEMO1",
+      "user_env": "BROKER_USER",
+      "password_env": "BROKER_PASSWORD"
+    },
+    {
+      "driver": "nav2",
+      "target_id": "carrier-b",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "移动底盘 B",
+      "manufacturer": null,
+      "model": "Nav2",
+      "location": {
+        "label": "示例工位",
+        "position": "移动底盘 B"
+      },
+      "endpoint": "wss://mobile.example.invalid",
+      "permit": [
+        "dock"
+      ],
+      "action": "/navigate_to_pose",
+      "presets": {
+        "dock": {
+          "x_m": 1.2,
+          "y_m": 0.8,
+          "yaw_rad": 0.0
+        }
+      }
+    },
+    {
+      "driver": "ur_dashboard",
+      "target_id": "arm-a",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "机械臂 A",
+      "manufacturer": "Universal Robots",
+      "model": "e-Series",
+      "location": {
+        "label": "示例工位",
+        "position": "机械臂 A"
+      },
+      "endpoint": "tcp://arm.example.invalid:29999",
+      "permit": [
+        "pause",
+        "stop"
+      ]
+    },
+    {
+      "driver": "ros_arm",
+      "target_id": "arm-b",
+      "revision": 1,
+      "station_id": "demo-station",
+      "title": "机械臂 B",
+      "manufacturer": null,
+      "model": "ros2_control",
+      "location": {
+        "label": "示例工位",
+        "position": "机械臂 B"
+      },
+      "endpoint": "wss://arm.example.invalid",
+      "permit": [
+        "inspect"
+      ],
+      "action": "/joint_trajectory_controller/follow_joint_trajectory",
+      "joint_topic": "/joint_states",
+      "joints": [
+        "joint_1",
+        "joint_2"
+      ],
+      "presets": {
+        "inspect": {
+          "start_rad": [
+            0.0,
+            0.0
+          ],
+          "points": [
+            {
+              "after_ms": 4000,
+              "positions_rad": [
+                0.04,
+                0.02
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
