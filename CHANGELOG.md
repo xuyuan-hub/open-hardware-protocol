@@ -1,18 +1,26 @@
 # 版本记录
 
+## v2.0.0
+
+- 主语言改为 Rust。入口位于 [src/main.rs](src/main.rs)，网关和任务管理位于 [src/gateway.rs](src/gateway.rs) 与 [src/journal.rs](src/journal.rs)。本地系统接口辅助代码集中在 [native](native)。
+- 配置使用 `open-hardware-protocol/2.0`，12 个功能名统一以 `_v2` 结尾。MCP 工具、驱动和示例仅接受当前主版本。
+- 升级前先核对旧版尚未完成的动作并停用旧进程。使用 [examples](examples) 重建私有配置，重新绑定设备，运行 `open-hardware --config <配置文件> --check`。在客户端改用新二进制，重新发现能力后再授权控制。
+- 历史数据库保留作核对。新版单独创建 `.ohp2.sqlite3` 和 `.ohp2.artifacts`，不会导入或重放旧任务。禁止把已执行任务作为新任务重复提交。
+- [验证范围](docs/validation.md)区分了模拟、回环、离线文件测试与实机验收。
+
 ## v1.1.0
 
-项目更名为 Open Hardware Protocol。保留 1.0 登记标识、Python 包名与旧命令。新命令为 `open-hardware` 和 `open-hardware-local`。
+项目更名为 Open Hardware Protocol，增加了命令 `open-hardware` 和 `open-hardware-local`。
 
 - 新增 CUPS 和 Windows GDI 标签驱动、共享纸型路由、同号去重与 IPP 任务核对。
 - 新增安衡格式串口秤、连续和应答模式、稳定净重检查以及独立的串口扫码适配器。
 - 新增外置 UVC 相机的拍照与单帧二维码识别。照片留在本地。
-- 发布 macOS、Linux 和 Windows 脱敏配置及离线标签预览命令。驱动依赖通过 `.[bench]` 安装。
-- 运行 25 项自动化测试。系统接口部分使用模拟实现，未进行实机验收。详见[验证范围](docs/validation.md)。
+- 发布 macOS、Linux 和 Windows 脱敏配置及离线标签预览命令。
+- 运行 25 项自动化测试。系统接口部分使用模拟实现，未进行实机验收。
 
 ## v1.0.0
 
-首个公开版本。登记协议标识为 `stx2.hardware/1.0`。
+首个公开版本。
 
 - 统一设备和设备池登记、位置、功能模板、实例约束、状态快照、请求追踪和回执。
 - 提供 12 份功能定义、5 个公共 MCP 工具，以及 14 个模拟目标和调用样例。

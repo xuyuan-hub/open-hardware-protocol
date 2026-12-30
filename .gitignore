@@ -20,4 +20,6 @@ local/
 *.artifacts/
 *.local.json
 station.json
-!stx2_hw/examples/station.json
+!examples/station.json
+
+/target/

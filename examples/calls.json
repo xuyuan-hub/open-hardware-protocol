@@ -1,0 +1,173 @@
+[
+  {
+    "name": "label_print_v2",
+    "arguments": {
+      "target_id": "shared-labels",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f00",
+      "params": {
+        "paper": {
+          "width_mm": 30,
+          "feed_mm": 20
+        },
+        "codes": [
+          "OHP-TEST1"
+        ]
+      }
+    }
+  },
+  {
+    "name": "weight_read_v2",
+    "arguments": {
+      "target_id": "sample-scale-01",
+      "revision": 1,
+      "params": {
+        "max_age_ms": 1000
+      }
+    }
+  },
+  {
+    "name": "scan_once_v2",
+    "arguments": {
+      "target_id": "sample-scan-01",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f01",
+      "params": {
+        "timeout_ms": 3000
+      }
+    }
+  },
+  {
+    "name": "camera_capture_v2",
+    "arguments": {
+      "target_id": "sample-side-01",
+      "revision": 3,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f02",
+      "params": {
+        "preset": "side",
+        "format": "jpeg",
+        "exposure": {
+          "mode": "manual",
+          "time_us": 5000
+        }
+      }
+    }
+  },
+  {
+    "name": "camera_capture_v2",
+    "arguments": {
+      "target_id": "sample-top-01",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f03",
+      "params": {
+        "preset": "tray",
+        "format": "png",
+        "exposure": {
+          "mode": "auto"
+        }
+      }
+    }
+  },
+  {
+    "name": "light_set_v2",
+    "arguments": {
+      "target_id": "sample-io-01",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f04",
+      "params": {
+        "channel": "side",
+        "brightness_pct": 40,
+        "duration_ms": 500
+      }
+    }
+  },
+  {
+    "name": "input_changed_v2",
+    "arguments": {
+      "target_id": "sample-io-01",
+      "revision": 1,
+      "params": {
+        "channel": "bottle_present"
+      }
+    }
+  },
+  {
+    "name": "print3d_control_v2",
+    "arguments": {
+      "target_id": "print-a",
+      "revision": 1,
+      "request_id": "0e22a481-f361-4518-89e1-6ed29271e359",
+      "params": {
+        "command": "pause"
+      }
+    }
+  },
+  {
+    "name": "print3d_control_v2",
+    "arguments": {
+      "target_id": "print-b",
+      "revision": 1,
+      "request_id": "0e9a791d-1e67-47ac-b5bd-4972fe54dbab",
+      "params": {
+        "command": "pause"
+      }
+    }
+  },
+  {
+    "name": "vehicle_pause_v2",
+    "arguments": {
+      "target_id": "carrier-a",
+      "revision": 1,
+      "request_id": "21dd75ea-3ade-4524-8427-1168ef58a100",
+      "params": {
+        "command": "pause"
+      }
+    }
+  },
+  {
+    "name": "mobile_navigate_v2",
+    "arguments": {
+      "target_id": "carrier-b",
+      "revision": 1,
+      "request_id": "b8e0e625-798a-4423-8771-fb8b56567b22",
+      "params": {
+        "destination": "dock"
+      }
+    }
+  },
+  {
+    "name": "arm_program_v2",
+    "arguments": {
+      "target_id": "arm-a",
+      "revision": 1,
+      "request_id": "7acd21db-d56f-4b19-9f35-04e224a65ba2",
+      "params": {
+        "command": "pause"
+      }
+    }
+  },
+  {
+    "name": "arm_trajectory_v2",
+    "arguments": {
+      "target_id": "arm-b",
+      "revision": 1,
+      "request_id": "9f4517f2-ee1e-4dae-89a7-4dbde6aaf167",
+      "params": {
+        "trajectory": "inspect"
+      }
+    }
+  },
+  {
+    "name": "seed_count_v2",
+    "arguments": {
+      "target_id": "sample-counter-01",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f05",
+      "params": {
+        "target_count": 100,
+        "tolerance": 1,
+        "remainder": "second_outlet"
+      }
+    }
+  }
+]

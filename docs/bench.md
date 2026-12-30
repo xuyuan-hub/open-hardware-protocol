@@ -1,18 +1,25 @@
 # 接入标签打印机、电子秤、相机和扫码器
 
-同一台主机上的 MCP 网关统一读取工位配置。模型能看到设备编号、位置、功能和允许的输入。队列名称、系统端口和相机标识只由工位进程通过环境变量读取。这里的共享队列由同一工位的 MCP 客户端共用，直接调用系统打印服务。它无需实验室网站、账号、数据库或配对服务。
+同一台主机上的 MCP 网关统一读取工位配置。模型能看到设备编号、位置、功能和允许的输入。队列名称、系统端口和相机标识只由工位进程通过环境变量读取。这里的共享队列由同一工位的 MCP 客户端共用，直接调用系统打印服务。任务记录保存在本机 SQLite 文件中，无需外部网站或配对服务。
 
 ## 1. 安装并预览
 
-激活 Python 3.11 或更高版本的虚拟环境，在仓库根目录执行以下命令。三个配置样例使用相同的公开编号。不接设备也能完成检查和渲染。
+先按[快速上手](../README.md#快速上手)安装两个 Rust 命令。下文假设命令已在 PATH 内。如果直接使用 Mac 发布包，请在解压目录运行，在命令前加 `./`。
 
 ```sh
-python -m pip install '.[bench]'
-open-hardware --config stx2_hw/examples/bench.json --check
-open-hardware-local preview stx2_hw/examples/bench.json label-1 sample.pdf --code EXAMPLE-01
+open-hardware --config examples/bench.json --check
+open-hardware-local preview examples/label.json sample.pdf
 ```
 
 最后一行只生成一页预览。它不会联系打印队列，也不会覆盖已有文件。实际打印请求由驱动在内存里排版，无需手动导出 PDF。
+
+macOS、Linux 上的 CUPS 和各平台的串口驱动由 Rust 直接调用。macOS 相机的编译步骤见下文。其他可选辅助程序从网关内置的源码启动。运行网关的 PATH 要能找到装有下列依赖的 Python 3，建议使用独立虚拟环境。
+
+| 需要的功能 | 安装命令 |
+| --- | --- |
+| Windows 标签打印 | `python -m pip install pywin32 Pillow pypdfium2` |
+| Windows 相机 | `python -m pip install opencv-python-headless` |
+| Linux 相机 | `python3 -m pip install opencv-python-headless` |
 
 ## 2. 绑定本机设备
 
@@ -20,20 +27,20 @@ open-hardware-local preview stx2_hw/examples/bench.json label-1 sample.pdf --cod
 
 | 系统 | 登记样例 | 相机绑定 | 打印后端 |
 | --- | --- | --- | --- |
-| macOS 14+ | [bench.json](../stx2_hw/examples/bench.json) | 外置相机 AVFoundation uniqueID | CUPS，示例含两个得力驱动纸型 |
-| Linux | [bench-linux.json](../stx2_hw/examples/bench-linux.json) | V4L2 设备节点，优先使用 /dev/v4l/by-id 下的链接 | CUPS，示例使用自定义纸型 |
-| Windows | [bench-windows.json](../stx2_hw/examples/bench-windows.json) | DirectShow 数字索引，换 USB 口后复核 | Windows GDI，系统队列需先设好纸型 |
+| macOS 14+ | [bench.json](../examples/bench.json) | 外置相机 AVFoundation uniqueID | CUPS，示例含两个得力驱动纸型 |
+| Linux | [bench-linux.json](../examples/bench-linux.json) | V4L2 设备节点，优先使用 /dev/v4l/by-id 下的链接 | CUPS，示例使用自定义纸型 |
+| Windows | [bench-windows.json](../examples/bench-windows.json) | DirectShow 数字索引，换 USB 口后复核 | Windows GDI，系统队列需先设好纸型 |
 
 保留实际使用的条目。没有独立扫码枪就移除 `scanner-1`，相机仍能扫码。没有打印机就同时移除 `label-pool` 和所有成员。增加设备时复制同类条目，更换 `target_id`、`title`、`location` 和环境变量名。打印机还需要唯一的 `printer_number`。变更配置后调高受影响设备和池的 `revision`，重启客户端加载。不要把同一物理设备的两个别名分别登记。
 
 先在本地终端查看系统里的标识。**列表可能包含设备序列号，请勿把输出提交到仓库。**
 
 ```sh
-open-hardware-local list queues
-open-hardware-local list ports
+open-hardware-local queues
+open-hardware-local ports
 ```
 
-macOS 安装 Xcode 命令行工具后，先执行 `open-hardware-local build-camera`。命令会从[随包 Swift 源码](../stx2_hw/drivers/uvc.swift)编译到用户目录下的 `~/.stx2-hardware/uvc-v1`。macOS 和 Linux 可用 `open-hardware-local list cameras` 检查相机。Windows 需从本地采集软件核对 DirectShow 索引。工具不会为枚举设备逐个试拍。
+macOS 安装 Xcode 命令行工具后，先执行 `open-hardware-local build-camera`。命令会从[随包 Swift 源码](../native/uvc.swift)编译到用户目录下的 `~/.open-hardware-protocol/uvc-v2`。macOS 可用 `open-hardware-local cameras` 检查相机。Windows 需从本地采集软件核对 DirectShow 索引。工具不会为枚举设备逐个试拍。
 
 在启动 MCP 的**同一宿主进程环境**里填入真实值。以下是占位符。图形客户端若不继承终端变量，应在其私有启动配置里指定。
 
@@ -54,15 +61,15 @@ open-hardware --config /path/to/bench.local.json --check
 open-hardware --config /path/to/bench.local.json
 ```
 
-第一行只检查登记结构和绑定冲突。第二行由 MCP 客户端启动，使用 stdio 通信。默认仅开放查询，包含已登记并授权的 `weight_read_v1`。先检查 `discover_devices`、`describe_device` 和 `read_device_status`。端口存在或队列可用不能证明设备已正确出数、出纸或曝光。
+第一行只检查登记结构和绑定冲突。第二行由 MCP 客户端启动，使用 stdio 通信。默认仅开放查询，包含已登记并授权的 `weight_read_v2`。先检查 `discover_devices`、`describe_device` 和 `read_device_status`。端口存在或队列可用不能证明设备已正确出数、出纸或曝光。
 
-需要拍照、扫码或打印时，在本机客户端为此配置追加 `--enable-control`，并检查对应实例的 `permit`。下方 JSON 为只读配置。Windows 路径使用虚拟环境内的 `Scripts/open-hardware.exe`。
+需要拍照、扫码或打印时，在本机客户端为此配置追加 `--enable-control`，并检查对应实例的 `permit`。下方 JSON 为只读配置。Windows 路径指向 `open-hardware.exe`。
 
 ```json
 {
   "mcpServers": {
     "workbench": {
-      "command": "/path/to/.venv/bin/open-hardware",
+      "command": "/path/to/open-hardware",
       "args": ["--config", "/path/to/bench.local.json"]
     }
   }
@@ -73,7 +80,7 @@ open-hardware --config /path/to/bench.local.json
 
 用 `describe_device` 查询 `label-pool`，成员列表包含编号、纸型与授权。实体打印机只供查询，驱动按配置顺序选择第一台可用且宽度、走纸长度分别匹配的设备。纸型来自人工登记，换纸时务必同步调整。池的 `max_labels` 限制单次张数。单台打印机 `permit: []` 会把它退出派单范围。
 
-`label_print_v1` 的调用参数如下。**在真实控制模式调用会消耗标签。** 每个新任务都要生成新的 UUID，示例的编码和请求号均为演示值。
+`label_print_v2` 的调用参数如下。**在真实控制模式调用会消耗标签。** 每个新任务都要生成新的 UUID，示例的编码和请求号均为演示值。
 
 ```json
 {
@@ -89,22 +96,22 @@ open-hardware --config /path/to/bench.local.json
 
 - 每个可打印 ASCII 编码生成一张含二维码和编号的标签。默认横向标签把文字放在二维码右边，方形和竖向标签把文字放在下方。重复编码会出多张。
 - 设备可选 `layout`，调用中的完整 `layout` 优先。示例为 `{"angle":-90,"qr":16,"gap":2.8,"x":0,"y":0,"font_pt":7}`。角度单位为度。二维码边长包含白边，间距从黑色码面算起。横向正数右移，纵向正数下移，单位毫米。文字超出、白边不足或单模块小于 0.18 mm 时会拒绝排版。
-- [CUPS 后端](../stx2_hw/drivers/cups.py)使用 [lpoptions](https://openprinting.github.io/cups/doc/man-lpoptions.html) 探测队列，调用 [lp](https://openprinting.github.io/cups/doc/man-lp.html) 提交已排版的 PDF。示例中的 `w85h57`、`w57h29` 只适用于有这些纸型的驱动。用 `lpoptions -p 队列名 -l` 核对。没有对应名称可移除 `media` 使用自定义点数纸型，前提是驱动支持。可加 `device_uri_env` 指定存放绑定 URI 的环境变量名，避免队列被改绑。USB URI 带序列号时还会检查本机是否唯一匹配。
-- [Windows 后端](../stx2_hw/drivers/winprint.py)通过 [GetDeviceCaps](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-getdevicecaps) 校验物理纸张，任一方向相差超过 0.6 mm 则拒绝。所有页面先栅格化再调用 [StartDoc](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-startdocw)。必须配置一份，核对驱动的自动缩放、旋转及边距。
+- [CUPS 后端](../src/drivers/labels.rs)使用 [lpoptions](https://openprinting.github.io/cups/doc/man-lpoptions.html) 探测队列，调用 [lp](https://openprinting.github.io/cups/doc/man-lp.html) 提交已排版的 PDF。示例中的 `w85h57`、`w57h29` 只适用于有这些纸型的驱动。用 `lpoptions -p 队列名 -l` 核对。没有对应名称可移除 `media` 使用自定义点数纸型，前提是驱动支持。可加 `device_uri_env` 指定存放绑定 URI 的环境变量名，避免队列被改绑。USB URI 带序列号时还会检查本机是否唯一匹配。
+- [Windows 后端](../native/winprint.py)通过 [GetDeviceCaps](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-getdevicecaps) 校验物理纸张，任一方向相差超过 0.6 mm 则拒绝。所有页面先栅格化再调用 [StartDoc](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-startdocw)。必须配置一份，核对驱动的自动缩放、旋转及边距。
 - 用 `get_device_job` 和原 `request_id` 查 `actual_device_id`、`printer_number`、`spool_job`。队列和任务号以公开设备别名表示，末尾数字是系统任务号。CUPS 若有 [ipptool](https://openprinting.github.io/cups/doc/man-ipptool.html)，会按请求号、队列及任务号核对 `cups_state`。Windows 此字段为空。两个后端都只确认系统受理，`physical_output` 保持 `unknown`。
 - 无匹配机器时保留 `queued`。网关仅保存请求摘要，恢复后需由调用方以**相同请求号、相同参数**再次匹配。查询或重启不会自动补打。发送后回执不明时进入 `review`，按[人工核对流程](protocol.md#结果不确定时)处理。禁止换号猜测重发。
 
 ### 电子秤与扫码器
 
-`weight_read_v1` 查询示例为 `{"target_id":"scale-1","revision":1,"params":{"max_age_ms":500}}`。单位固定为克的十进制字符串，四位小数表示存储精度。每次有效采样有独立的 `reading_id`。重复读取同一物体会生成新的采样号。
+`weight_read_v2` 查询示例为 `{"target_id":"scale-1","revision":1,"params":{"max_age_ms":500}}`。单位固定为克的十进制字符串，四位小数表示存储精度。每次有效采样有独立的 `reading_id`。重复读取同一物体会生成新的采样号。
 
-[串口驱动](../stx2_hw/drivers/serial_io.py)使用 [pySerial](https://pyserial.readthedocs.io/en/latest/pyserial_api.html)。样例为 9600 波特、8N1。连续模式 `continuous` 只监听新帧。仅在说明书明确支持时使用 `answer`，它逐次发送 ASCII 字符 R。两种模式都不发清零或去皮指令。示例要求两个相同的稳定正净重帧，如 `ST,NT,+  12.3400 g\r\n`。支持 g 和 kg。读数过期、不稳、过载、毛重、皮重、负值、空秤、残帧和精度超限均不出有效读数。时间窗从最后一帧接收时刻计算。其他秤的指令和帧格式需要独立实现。
+[串口驱动](../src/drivers/serial.rs)使用 [serialport](https://docs.rs/serialport/)。样例为 9600 波特、8N1。连续模式 `continuous` 只监听新帧。仅在说明书明确支持时使用 `answer`，它逐次发送 ASCII 字符 R。两种模式都不发清零或去皮指令。示例要求两个相同的稳定正净重帧，如 `ST,NT,+  12.3400 g\r\n`。支持 g 和 kg。读数过期、不稳、过载、毛重、皮重、负值、空秤、残帧和精度超限均不出有效读数。时间窗从最后一帧接收时刻计算。其他秤的指令和帧格式需要独立实现。
 
-串口扫码器调用 `scan_once_v1`，目标为 `scanner-1`。清空旧输入后读取 UTF-8 文本，以 LF 或 CRLF 结束。不会向扫码器写命令。扫码文本只作为数据处理。
+串口扫码器调用 `scan_once_v2`，目标为 `scanner-1`。清空旧输入后读取 UTF-8 文本，以 LF 或 CRLF 结束。不会向扫码器写命令。扫码文本只作为数据处理。
 
 ### 相机拍照和识码
 
-`camera_capture_v1` 请求示例如下。
+`camera_capture_v2` 请求示例如下。
 
 ```json
 {
@@ -115,9 +122,9 @@ open-hardware --config /path/to/bench.local.json
 }
 ```
 
-[相机驱动](../stx2_hw/drivers/camera.py)通过 macOS [AVFoundation uniqueID](https://developer.apple.com/documentation/avfoundation/avcapturedevice/uniqueid) 或 Linux / Windows [OpenCV VideoCapture](https://docs.opencv.org/4.x/d8/dfe/classcv_1_1VideoCapture.html) 绑定设备。首次使用可能需要系统相机许可。未授权、设备缺失、分辨率不符或画面过暗时不交付图像。相机档位只指定分辨率，曝光由硬件自动控制，驱动没有保证帧率和曝光时长。Windows 只读检查不打开镜头，可能显示 `PRESENCE_UNVERIFIED`。
+[相机驱动](../src/drivers/camera.rs)通过 macOS [AVFoundation uniqueID](https://developer.apple.com/documentation/avfoundation/avcapturedevice/uniqueid) 或 Linux / Windows [OpenCV VideoCapture](https://docs.opencv.org/4.x/d8/dfe/classcv_1_1VideoCapture.html) 绑定设备。首次使用可能需要系统相机许可。未授权、设备缺失、分辨率不符或画面过暗时不交付图像。相机档位只指定分辨率，曝光由硬件自动控制，驱动没有保证帧率和曝光时长。Windows 只读检查不打开镜头，可能显示 `CAPTURE_NOT_VERIFIED`。
 
-通过 `get_device_job` 取得 `artifact_id`。照片位于配置文件旁同名的 `.artifacts` 目录，如 `bench.local.artifacts/img-<UUID>.jpeg`。照片不会放进工具响应。若只要二维码，调用 `scan_once_v1` 并传相机编号、修订号、新请求号和 `{"timeout_ms":5000}`。用 [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp/blob/master/wrappers/python/README.md) 读取一帧，未发现码或不同码不唯一则失败，不保存图像。
+通过 `get_device_job` 取得 `artifact_id`。照片位于配置文件旁同名的 `.ohp2.artifacts` 目录，如 `bench.local.ohp2.artifacts/img-<UUID>.jpeg`。照片不会放进工具响应。若只要二维码，调用 `scan_once_v2` 并传相机编号、修订号、新请求号和 `{"timeout_ms":5000}`。用 [quircs](https://docs.rs/quircs/) 读取一帧，未发现码或不同码不唯一则失败，不保存图像。
 
 ## 本地信息的保管
 

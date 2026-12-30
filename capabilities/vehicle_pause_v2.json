@@ -1,0 +1,52 @@
+{
+  "name": "vehicle_pause_v2",
+  "version": "2.0.0",
+  "title": "请求车辆暂停",
+  "description": "请求车辆进入暂停模式，等待车辆状态确认。不能替代硬件急停。",
+  "target_kind": "device",
+  "mode": "action",
+  "effect": "actuate",
+  "cancellable": false,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "enum": [
+          "pause"
+        ]
+      }
+    },
+    "required": [
+      "command"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "enum": [
+          "pause"
+        ]
+      },
+      "accepted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "command",
+      "accepted"
+    ],
+    "additionalProperties": false
+  },
+  "errors": [
+    "NOT_READY",
+    "CONTROL_DISABLED",
+    "REQUEST_CONFLICT",
+    "DEVICE_BUSY",
+    "OUTCOME_UNKNOWN",
+    "ADAPTER_ERROR"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open Hardware Protocol 设备状态快照",
+  "type":"object","additionalProperties":false,
+  "required":["target_id","revision","observed_at","valid_until","source","agent_online","online","ready","reason","details"],
+  "properties":{
+    "target_id":{"type":"string","maxLength":64,"pattern":"^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "revision":{"type":"integer","minimum":1},
+    "observed_at":{"type":"string","format":"date-time","pattern":"Z$"},
+    "valid_until":{"type":"string","format":"date-time","pattern":"Z$"},
+    "source":{"type":"string","minLength":1},
+    "agent_online":{"type":["boolean","null"]},
+    "online":{"type":["boolean","null"]},
+    "ready":{"type":"boolean"},
+    "reason":{"type":["string","null"]},
+    "details":{"type":"object","description":"特定适配器的现场信息。改变路由或控制决策的值需额外按功能契约验证。"}
+  },
+  "if":{"properties":{"ready":{"const":true}}},
+  "then":{"properties":{"agent_online":{"const":true},"online":{"const":true},"reason":{"type":"null"}}},
+  "else":{"properties":{"reason":{"type":"string","minLength":1}}}
+}

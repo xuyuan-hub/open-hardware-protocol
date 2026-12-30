@@ -1,0 +1,56 @@
+{
+  "name": "print3d_control_v2",
+  "version": "2.0.0",
+  "title": "控制当前 3D 打印任务",
+  "description": "暂停、继续或取消当前任务。继续会恢复机器运动和加热。取消会丢弃当前作业。",
+  "target_kind": "device",
+  "mode": "action",
+  "effect": "actuate",
+  "cancellable": false,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "enum": [
+          "pause",
+          "resume",
+          "cancel"
+        ]
+      }
+    },
+    "required": [
+      "command"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "enum": [
+          "pause",
+          "resume",
+          "cancel"
+        ]
+      },
+      "accepted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "command",
+      "accepted"
+    ],
+    "additionalProperties": false
+  },
+  "errors": [
+    "NOT_READY",
+    "CONTROL_DISABLED",
+    "REQUEST_CONFLICT",
+    "DEVICE_BUSY",
+    "OUTCOME_UNKNOWN",
+    "ADAPTER_ERROR"
+  ]
+}

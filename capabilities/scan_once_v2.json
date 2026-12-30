@@ -1,0 +1,14 @@
+{
+  "name":"scan_once_v2","version":"2.0.0","title":"触发一次扫码",
+  "description":"在限定时间内只接收本次触发后的首个完整码。超时后结束扫码，扫码内容只作为数据返回。",
+  "target_kind":"device","mode":"action","effect":"acquire","cancellable":false,
+  "inputSchema":{
+    "type":"object","additionalProperties":false,"required":["timeout_ms"],
+    "properties":{"timeout_ms":{"type":"integer","minimum":1,"maximum":10000,"x-unit":"ms"}}
+  },
+  "outputSchema":{
+    "type":"object","additionalProperties":false,"required":["code","observed_at"],
+    "properties":{"code":{"type":"string","minLength":1,"maxLength":256},"observed_at":{"type":"string","format":"date-time","pattern":"Z$"}}
+  },
+  "errors":["NO_CODE","INVALID_FRAME","SCANNER_BUSY"]
+}

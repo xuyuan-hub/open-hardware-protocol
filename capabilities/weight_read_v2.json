@@ -1,0 +1,19 @@
+{
+  "name":"weight_read_v2","version":"2.0.0","title":"读取当前稳定净重",
+  "description":"只读已放置物体的稳定净重。不清零、不去皮、不确认入库。返回精确十进制克数和本次放置的读数 ID。",
+  "target_kind":"device","mode":"query","effect":"read","cancellable":false,
+  "inputSchema":{
+    "type":"object","additionalProperties":false,"required":["max_age_ms"],
+    "properties":{"max_age_ms":{"type":"integer","minimum":1,"maximum":2000,"x-unit":"ms","description":"允许的最长读数年龄"}}
+  },
+  "outputSchema":{
+    "type":"object","additionalProperties":false,"required":["reading_id","net_g","stable","sampled_at"],
+    "properties":{
+      "reading_id":{"type":"string","format":"uuid"},
+      "net_g":{"type":"string","pattern":"^[0-9]+[.][0-9]{4}$","x-unit":"g","description":"固定四位小数，表示存储精度"},
+      "stable":{"const":true},
+      "sampled_at":{"type":"string","format":"date-time","pattern":"Z$"}
+    }
+  },
+  "errors":["UNSTABLE","OVERLOAD","NOT_NET","SAMPLE_STALE","WAIT_EMPTY"]
+}

@@ -1,0 +1,57 @@
+{
+  "name": "arm_trajectory_v2",
+  "version": "2.0.0",
+  "title": "执行登记轨迹",
+  "description": "从现场核准的起始姿态执行一段固定轨迹。通过任务号查看结果或请求取消。",
+  "target_kind": "device",
+  "mode": "job",
+  "effect": "actuate",
+  "cancellable": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "trajectory": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      }
+    },
+    "required": [
+      "trajectory"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "trajectory": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+      },
+      "goal_status": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 6
+      },
+      "error_code": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "trajectory",
+      "goal_status",
+      "error_code"
+    ],
+    "additionalProperties": false
+  },
+  "errors": [
+    "NOT_READY",
+    "CONTROL_DISABLED",
+    "REQUEST_CONFLICT",
+    "DEVICE_BUSY",
+    "OUTCOME_UNKNOWN",
+    "ADAPTER_ERROR"
+  ]
+}

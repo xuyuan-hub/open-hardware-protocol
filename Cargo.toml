@@ -1,0 +1,44 @@
+[package]
+name = "open-hardware-protocol"
+version = "2.0.0"
+edition = "2024"
+description = "An MCP gateway for printers, scales, cameras, scanners and robots"
+license = "MIT"
+repository = "https://github.com/xuyuan-hub/open-hardware-protocol"
+default-run = "open-hardware"
+include = ["Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "src/**", "schemas/**", "examples/*.json", "capabilities/**", "native/**", "docs/**", "tests/**", "CHANGELOG.md"]
+
+[[bin]]
+name = "open-hardware"
+path = "src/main.rs"
+
+[[bin]]
+name = "open-hardware-local"
+path = "src/bin/local.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jsonschema = { version = "0.33", default-features = false }
+plist = "1"
+qrcode = { version = "0.14", default-features = false }
+quircs = "0.10"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rumqttc = "0.24"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+serialport = { version = "4", default-features = false }
+sha2 = "0.10"
+shlex = "1"
+tempfile = "3"
+tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+wait-timeout = "0.2"
+
+[profile.release]
+strip = "debuginfo"

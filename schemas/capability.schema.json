@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open Hardware Protocol 功能模板",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name","version","title","description","target_kind","mode","effect","cancellable","inputSchema","outputSchema","errors"],
+  "properties": {
+    "name": {"type":"string","maxLength":64,"pattern":"^[a-z][a-z0-9_]*_v2$"},
+    "version": {"type":"string","pattern":"^2[.][0-9]+[.][0-9]+$"},
+    "title": {"type":"string","minLength":1},
+    "description": {"type":"string","minLength":1},
+    "target_kind": {"enum":["device","pool"]},
+    "mode": {"enum":["query","action","job","event"]},
+    "effect": {"enum":["read","acquire","consume","actuate"]},
+    "cancellable": {"type":"boolean"},
+    "inputSchema": {"$ref":"#/$defs/boundary"},
+    "outputSchema": {"$ref":"#/$defs/boundary"},
+    "progressSchema": {"$ref":"#/$defs/boundary"},
+    "errors": {"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[A-Z][A-Z0-9_]*$"}}
+  },
+  "allOf": [
+    {"if":{"properties":{"mode":{"enum":["event","query"]}}},
+     "then":{"properties":{"effect":{"const":"read"}}},
+     "else":{"properties":{"effect":{"not":{"const":"read"}}}}},
+    {"if":{"anyOf":[{"properties":{"cancellable":{"const":true}}},{"required":["progressSchema"]}]},
+     "then":{"properties":{"mode":{"const":"job"}}}}
+  ],
+  "$defs": {
+    "boundary": {
+      "type":"object",
+      "required":["type","properties","additionalProperties"],
+      "properties":{"type":{"const":"object"},"properties":{"type":"object"},"additionalProperties":{"const":false}}
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # 设备接入与公开资料
 
-这份清单按控制接口选型。相同品牌的不同固件可能需要不同适配器。下面列出的硬件是候选配置，实机验收记录见[验证范围](validation.md)。
+这份清单按控制接口选型。相同品牌的不同固件可能需要不同适配器。下面列出的硬件是候选配置，测试边界见[验证范围](validation.md)。
 
 ## 本地外设
 
@@ -8,7 +8,7 @@
 
 ## 机器人与 3D 打印工位配置
 
-[示例配置](../stx2_hw/examples/station.json) 包含六个设备。真实使用时在版本库外建立单独的 JSON 文件，先只留一个设备。所有示例网络地址和运动数据都需要替换。只有现场管理员可以调整 `permit`、地址和预设。实际密钥由启动网关的受信任宿主注入。不要把带密码的地址放进配置文件，也不要把配置文件提交到 Git。
+[示例配置](../examples/station.json) 包含六个设备。真实使用时在版本库外建立单独的 JSON 文件，先只留一个设备。所有示例网络地址和运动数据都需要替换。只有现场管理员可以调整 `permit`、地址和预设。实际密钥由启动网关的受信任宿主注入。不要把带密码的地址放进配置文件，也不要把配置文件提交到 Git。
 
 | 配置项 | 含义 |
 | --- | --- |
@@ -23,7 +23,7 @@
 
 ## 3D 打印台
 
-[Voron 的软件选型](https://docs.vorondesign.com/build/software/)列出了 Klipper 生态的前端及 OctoPrint。请核对打印机背后的实际服务，配置其 API 根地址。两个适配器都实现 `print3d_control_v1`，命令为 `pause`、`resume`、`cancel`。每次先读当前作业状态，再判断命令是否合法。操作影响届时的当前作业，未实现文件上传、切片、选择文件或新建打印。
+[Voron 的软件选型](https://docs.vorondesign.com/build/software/)列出了 Klipper 生态的前端及 OctoPrint。请核对打印机背后的实际服务，配置其 API 根地址。两个适配器都实现 `print3d_control_v2`，命令为 `pause`、`resume`、`cancel`。每次先读当前作业状态，再判断命令是否合法。操作影响届时的当前作业，未实现文件上传、切片、选择文件或新建打印。
 
 | 驱动及公开实现 | 状态与动作 |
 | --- | --- |
@@ -36,13 +36,13 @@
 
 **Nav2。** [TurtleBot3 Navigation2](https://github.com/ROBOTIS-GIT/turtlebot3/tree/main/turtlebot3_navigation2) 可作为参考平台。工位还需要支持 ROS 2 Action 的 [rosbridge_suite](https://github.com/RobotWebTools/rosbridge_suite/blob/ros2/ROSBRIDGE_PROTOCOL.md) 及 rosapi。仅安装导航包不会自动提供 WebSocket。先确认 `/rosapi/action_servers` 和 `/rosapi/action_type` 对目标名称返回正确的服务和类型。
 
-`nav2` 把 `mobile_navigate_v1` 的 `destination` 映射为本地 `presets` 中的 `x_m`、`y_m` 和 `yaw_rad`，在 map 坐标系生成 [NavigateToPose](https://github.com/ros-navigation/navigation2/blob/jazzy/nav2_msgs/action/NavigateToPose.action) 目标。定位、避障、地图版本和目标可达性由现场导航系统验证。网关不发送速度指令。
+`nav2` 把 `mobile_navigate_v2` 的 `destination` 映射为本地 `presets` 中的 `x_m`、`y_m` 和 `yaw_rad`，在 map 坐标系生成 [NavigateToPose](https://github.com/ros-navigation/navigation2/blob/jazzy/nav2_msgs/action/NavigateToPose.action) 目标。定位、避障、地图版本和目标可达性由现场导航系统验证。网关不发送速度指令。
 
 **VDA 5050。** 依据 [2.1.0 版规范](https://github.com/VDA5050/VDA5050/blob/2.1.0/VDA5050_EN.md) 的 MQTT 主题、即时动作和状态定义实现。可参考 [VDA 5050 官方仓库](https://github.com/VDA5050/VDA5050) 和 [开源库 vda-5050-lib.js](https://github.com/coatyio/vda-5050-lib.js)。没有宣称与其他主版本或完整车队调度兼容。
 
 - `vda5050` 使用 `mqtts://` 或 `mqtt://`。可设置成对的 `user_env` 和 `password_env`。代理 ACL 只授权指定车辆的 state 订阅和 instantActions 发布。只有获得主控授权且不会与既有调度器争用主题与序号时才可启用写入。
 - 使用 `uagv/v2/{manufacturer}/{serial}/state`。忽略 retained、身份不符、版本不符和超出时间窗的状态。时钟需同步，状态等待与动作回执等待各为 35 秒。
-- 仅支持 `vehicle_pause_v1` 的 `{"command":"pause"}`。车辆必须支持 startPause，处于自动模式、未暂停，且报告的急停及保护区状态正常。按主题持久化 headerId，用请求号做 actionId，以 QoS 0 非保留方式发布到 instantActions。匹配 actionId 且报告 FINISHED、paused 为真、driving 为假，才返回完成。未实现恢复行驶。
+- 仅支持 `vehicle_pause_v2` 的 `{"command":"pause"}`。车辆必须支持 startPause，处于自动模式、未暂停，且报告的急停及保护区状态正常。按主题持久化 headerId，用请求号做 actionId，以 QoS 0 非保留方式发布到 instantActions。匹配 actionId 且报告 FINISHED、paused 为真、driving 为假，才返回完成。未实现恢复行驶。
 
 ## 机械臂
 

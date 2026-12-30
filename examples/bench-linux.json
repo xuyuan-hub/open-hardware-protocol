@@ -1,0 +1,134 @@
+{
+  "protocol": "open-hardware-protocol/2.0",
+  "devices": [
+    {
+      "target_id": "label-pool",
+      "driver": "label_pool",
+      "revision": 1,
+      "title": "共享标签队列",
+      "location": {
+        "label": "示例工位"
+      },
+      "permit": [
+        "print"
+      ],
+      "max_labels": 50
+    },
+    {
+      "target_id": "label-1",
+      "title": "标签机 1",
+      "driver": "cups_label",
+      "station_id": "example-workbench",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "示例工位",
+        "position": "标签机 1"
+      },
+      "permit": [
+        "print"
+      ],
+      "printer_number": 1,
+      "via_pool": "label-pool",
+      "queue_env": "EXAMPLE_QUEUE_1",
+      "paper": {
+        "width_mm": 30,
+        "feed_mm": 20
+      }
+    },
+    {
+      "target_id": "label-2",
+      "title": "标签机 2",
+      "driver": "cups_label",
+      "station_id": "example-workbench",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "示例工位",
+        "position": "标签机 2"
+      },
+      "permit": [
+        "print"
+      ],
+      "printer_number": 2,
+      "via_pool": "label-pool",
+      "queue_env": "EXAMPLE_QUEUE_2",
+      "paper": {
+        "width_mm": 20,
+        "feed_mm": 10
+      }
+    },
+    {
+      "target_id": "scale-1",
+      "title": "串口电子秤",
+      "driver": "serial_scale",
+      "station_id": "example-workbench",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "示例工位",
+        "position": "串口电子秤"
+      },
+      "permit": [
+        "read"
+      ],
+      "port_env": "EXAMPLE_SCALE",
+      "baudrate": 9600,
+      "timeout_ms": 900,
+      "stable_samples": 2,
+      "mode": "continuous"
+    },
+    {
+      "target_id": "camera-1",
+      "title": "示例相机",
+      "driver": "uvc",
+      "station_id": "example-workbench",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "示例工位",
+        "position": "示例相机"
+      },
+      "permit": [
+        "capture",
+        "scan"
+      ],
+      "camera_env": "EXAMPLE_CAMERA",
+      "backend": "v4l2",
+      "presets": {
+        "standard": {
+          "width_px": 1280,
+          "height_px": 720
+        },
+        "detail": {
+          "width_px": 1920,
+          "height_px": 1080
+        }
+      },
+      "scan_preset": "standard"
+    },
+    {
+      "target_id": "scanner-1",
+      "title": "选配串口扫码器",
+      "driver": "serial_scanner",
+      "station_id": "example-workbench",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "示例工位",
+        "position": "选配串口扫码器"
+      },
+      "permit": [
+        "scan"
+      ],
+      "port_env": "EXAMPLE_SCANNER",
+      "baudrate": 9600,
+      "timeout_ms": 5000
+    }
+  ]
+}

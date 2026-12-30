@@ -1,0 +1,14 @@
+{
+  "name":"input_changed_v2","version":"2.0.0","title":"输入电平变化",
+  "description":"读取某个已登记输入通道的变化记录。事件本身不触发写操作。",
+  "target_kind":"device","mode":"event","effect":"read","cancellable":false,
+  "inputSchema":{
+    "type":"object","additionalProperties":false,"required":["channel"],
+    "properties":{"channel":{"type":"string","minLength":1,"maxLength":40}}
+  },
+  "outputSchema":{
+    "type":"object","additionalProperties":false,"required":["channel","active"],
+    "properties":{"channel":{"type":"string","minLength":1},"active":{"type":"boolean"}}
+  },
+  "errors":["CURSOR_EXPIRED"]
+}
