@@ -1,0 +1,9 @@
+# Keep embedded manifests, source and stdio test fixtures consistent across platforms.
+* text=auto
+*.rs    text eol=lf linguist-language=Rust
+*.toml  text eol=lf
+*.lock  text eol=lf
+*.json  text eol=lf
+*.swift text eol=lf
+*.py    text eol=lf
+*.md    text eol=lf
