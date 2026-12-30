@@ -1,0 +1,46 @@
+{
+  "protocol":"open-hardware-protocol/2.0",
+  "devices":[
+    {
+      "target_id":"plug-meter", "station_id":"demo-hub", "revision":1,
+      "title":"开关功率监测", "category":"power_meter", "location":{"label":"工作间","position":"设备柜"},
+      "manufacturer":"Shelly", "model":"Plus 1PM", "driver":"http_json",
+      "endpoint":"http://relay.example.invalid/rpc/Shelly.GetStatus",
+      "timeout_ms":3000, "permit":["read"],
+      "points":{
+        "active_power":{"title":"有功功率","type":"number","pointer":"/switch:0/apower","unit":"W"},
+        "output":{"title":"输出是否接通","type":"boolean","pointer":"/switch:0/output"},
+        "voltage":{"title":"电压","type":"number","pointer":"/switch:0/voltage","unit":"V"}
+      }
+    },
+    {
+      "target_id":"hall-climate", "station_id":"demo-hub", "revision":1,
+      "title":"温湿度传感器", "category":"environment_sensor", "location":{"label":"工作间","position":"入口"},
+      "manufacturer":"Xiaomi", "model":"WSDCGQ01LM", "driver":"mqtt_json",
+      "endpoint":"mqtts://broker.example.invalid:8883", "topic":"zigbee2mqtt/hall-climate",
+      "user_env":"EXAMPLE_MQTT_USER", "password_env":"EXAMPLE_MQTT_PASSWORD",
+      "timeout_ms":30000, "permit":["read"],
+      "points":{
+        "temperature":{"title":"温度","type":"number","pointer":"/temperature","unit":"°C"},
+        "humidity":{"title":"相对湿度","type":"number","pointer":"/humidity","unit":"%"}
+      }
+    },
+    {
+      "target_id":"desk-lamp", "station_id":"demo-hub", "revision":1,
+      "title":"调光灯", "category":"light", "location":{"label":"工作间","position":"操作台"},
+      "manufacturer":"IKEA", "model":"LED2103G5", "driver":"mqtt_json",
+      "endpoint":"mqtts://broker.example.invalid:8883", "topic":"zigbee2mqtt/desk-lamp",
+      "command_topic":"zigbee2mqtt/desk-lamp/set",
+      "user_env":"EXAMPLE_MQTT_USER", "password_env":"EXAMPLE_MQTT_PASSWORD",
+      "timeout_ms":5000, "permit":["read","set"],
+      "points":{
+        "power":{"title":"开关状态","type":"string","pointer":"/state"},
+        "brightness":{"title":"亮度级别","type":"number","pointer":"/brightness"}
+      },
+      "properties":{
+        "power":{"title":"灯开关","type":"string","field":"state","choices":["ON","OFF"]},
+        "brightness":{"title":"亮度级别","type":"integer","field":"brightness","minimum":0,"maximum":254}
+      }
+    }
+  ]
+}

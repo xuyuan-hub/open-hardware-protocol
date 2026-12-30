@@ -1,0 +1,19 @@
+{
+  "name": "telemetry_read_v2", "version": "2.1.0", "title": "读取设备测点",
+  "description": "按登记的测点名读取一个数值、布尔值或短文本。单位及数值换算由设备配置定义，时间为网关接收时间。",
+  "target_kind": "device", "mode": "query", "effect": "read", "cancellable": false,
+  "inputSchema": {
+    "type": "object", "additionalProperties": false, "required": ["point"],
+    "properties": {"point":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,47}$"}}
+  },
+  "outputSchema": {
+    "type": "object", "additionalProperties": false, "required": ["point","value","unit","received_at"],
+    "properties": {
+      "point":{"type":"string","minLength":1},
+      "value":{"type":["number","boolean","string"],"maxLength":256},
+      "unit":{"type":["string","null"],"maxLength":32},
+      "received_at":{"type":"string","format":"date-time"}
+    }
+  },
+  "errors":["UNKNOWN_POINT","VALUE_MISMATCH","MISSING_VALUE","HTTP_REJECTED","MQTT_DISCONNECTED","SUBSCRIPTION_REJECTED","INVALID_RESPONSE","MODBUS_EXCEPTION","INVALID_CRC","TIMEOUT"]
+}

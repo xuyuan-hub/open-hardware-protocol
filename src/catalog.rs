@@ -1,4 +1,4 @@
-use crate::{PROTOCOL, station, text};
+use crate::{PROTOCOL, drivers::iot::Profile, station, text};
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
@@ -11,10 +11,15 @@ macro_rules! definitions {
 }
 
 pub fn validate(schema: &Value, input: &Value) -> Result<()> {
-    let v = jsonschema::options()
+    check(&compile(schema)?, input)
+}
+fn compile(schema: &Value) -> Result<jsonschema::Validator> {
+    jsonschema::options()
         .should_validate_formats(true)
         .build(schema)
-        .map_err(|_| anyhow::anyhow!("INVALID_SCHEMA"))?;
+        .map_err(|_| anyhow::anyhow!("INVALID_SCHEMA"))
+}
+fn check(v: &jsonschema::Validator, input: &Value) -> Result<()> {
     ensure!(v.is_valid(input), "INVALID_ARGUMENT");
     Ok(())
 }
@@ -24,6 +29,15 @@ fn constraints(base: &Value, limit: &Value) -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("INVALID_CONSTRAINT"))?;
     for (k, v) in map {
         match k.as_str() {
+            "oneOf" => {
+                let variants = v
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("INVALID_CONSTRAINT"))?;
+                ensure!((1..=64).contains(&variants.len()), "INVALID_CONSTRAINT");
+                for sub in variants {
+                    constraints(base, sub)?;
+                }
+            }
             "properties" => {
                 for (name, sub) in v
                     .as_object()
@@ -33,8 +47,8 @@ fn constraints(base: &Value, limit: &Value) -> Result<()> {
                     constraints(&base["properties"][name], sub)?;
                 }
             }
-            "enum" | "minimum" | "maximum" | "const" | "minItems" | "maxItems" | "minLength"
-            | "maxLength" | "multipleOf" => (),
+            "type" | "enum" | "minimum" | "maximum" | "const" | "minItems" | "maxItems"
+            | "minLength" | "maxLength" | "multipleOf" => (),
             _ => bail!("INVALID_CONSTRAINT"),
         }
     }
@@ -53,8 +67,11 @@ fn base_tools(control: bool) -> Vec<Value> {
     let mut list = vec![
         common(
             "discover_devices",
-            "发现设备及设备池，可按能力筛选",
-            obj(json!({"capability":{"type":"string"}}), &[]),
+            "发现设备及设备池，可按能力、设备类型、位置或工位筛选",
+            obj(
+                json!({"capability":{"type":"string"},"device_type":{"type":"string"},"location":{"type":"string","minLength":1,"maxLength":256},"station_id":id()}),
+                &[],
+            ),
         ),
         common(
             "describe_device",
@@ -111,7 +128,18 @@ fn capability_tool(c: &Value, sim: bool) -> Value {
                           "idempotentHint":true,"openWorldHint":!sim}})
 }
 
+/// Compile all schemas before the first call, then validate by tool and target ID.
+struct ToolRules {
+    input: jsonschema::Validator,
+    output: Option<jsonschema::Validator>,
+    bindings: BTreeMap<String, Option<jsonschema::Validator>>,
+}
+
 pub struct Catalog {
+    index: BTreeMap<String, usize>,
+    rules: BTreeMap<String, ToolRules>,
+    status: jsonschema::Validator,
+    pub(crate) profiles: BTreeMap<String, Profile>,
     pub targets: BTreeMap<String, Value>,
     pub caps: BTreeMap<String, Value>,
     pub tools: Vec<Value>,
@@ -124,7 +152,7 @@ impl Catalog {
         let simulation = config.is_none();
         let control = control || simulation;
         let mut caps = BTreeMap::new();
-        let def = serde_json::from_str(DEFINITION)?;
+        let def = compile(&serde_json::from_str(DEFINITION)?)?;
         for raw in definitions!(
             "label_print",
             "weight_read",
@@ -137,26 +165,45 @@ impl Catalog {
             "arm_program",
             "arm_trajectory",
             "print3d_control",
-            "vehicle_pause"
+            "vehicle_pause",
+            "telemetry_read",
+            "property_set"
         ) {
             let c: Value = serde_json::from_str(raw)?;
-            validate(&def, &c)?;
+            check(&def, &c)?;
             let name = text(&c, "name")?;
             ensure!(caps.insert(name, c).is_none(), "CAPABILITY_CONFLICT");
         }
-        let examples: Value = serde_json::from_str(include_str!("../examples/station.json"))?;
-        let devices = station::devices(config.unwrap_or(&examples))?;
+        let devices = match config {
+            Some(cfg) => station::devices(cfg)?,
+            None => {
+                let mut all = Vec::new();
+                for source in [
+                    include_str!("../examples/station.json"),
+                    include_str!("../examples/iot.json"),
+                ] {
+                    all.extend(station::devices(&serde_json::from_str(source)?)?);
+                }
+                all
+            }
+        };
+        let index = devices
+            .iter()
+            .enumerate()
+            .map(|(i, d)| Ok((text(d, "target_id")?, i)))
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        let mut profiles = BTreeMap::new();
         let mut entries: Vec<Value> = if simulation {
             serde_json::from_str(include_str!("../examples/registrations.json"))?
         } else {
             vec![]
         };
-        entries.extend(station::register(&devices, &caps)?);
-        let spec = serde_json::from_str(REGISTRATION)?;
+        entries.extend(station::register(&devices, &caps, &mut profiles)?);
+        let spec = compile(&serde_json::from_str(REGISTRATION)?)?;
         let mut targets = BTreeMap::new();
         let mut available = HashSet::new();
         for mut entry in entries {
-            validate(&spec, &entry)?;
+            check(&spec, &entry)?;
             ensure!(entry["protocol"] == PROTOCOL, "PROTOCOL_MISMATCH");
             let mut seen = HashSet::new();
             for b in entry["bindings"].as_array().unwrap() {
@@ -172,8 +219,6 @@ impl Catalog {
                 );
                 if let Some(l) = b.get("inputConstraints") {
                     constraints(&c["inputSchema"], l)?;
-                    jsonschema::validator_for(l)
-                        .map_err(|_| anyhow::anyhow!("INVALID_CONSTRAINT"))?;
                 }
                 if name == "camera_capture_v2" {
                     let keys = b["facts"]["presets"]
@@ -231,7 +276,31 @@ impl Catalog {
                 tools.push(capability_tool(c, simulation));
             }
         }
+        let mut rules = BTreeMap::new();
+        for tool in &tools {
+            rules.insert(
+                text(tool, "name")?,
+                ToolRules {
+                    input: compile(&tool["inputSchema"])?,
+                    output: tool.get("outputSchema").map(compile).transpose()?,
+                    bindings: BTreeMap::new(),
+                },
+            );
+        }
+        for (id, entry) in &targets {
+            for b in entry["bindings"].as_array().unwrap() {
+                let validator = b.get("inputConstraints").map(compile).transpose()?;
+                if let Some(rule) = rules.get_mut(&text(b, "name")?) {
+                    // A registered target with no extra limits is distinct from an unbound target.
+                    rule.bindings.insert(id.clone(), validator);
+                }
+            }
+        }
         Ok(Self {
+            index,
+            profiles,
+            rules,
+            status: compile(&serde_json::from_str(STATUS)?)?,
             targets,
             caps,
             tools,
@@ -240,10 +309,13 @@ impl Catalog {
             control,
         })
     }
+    pub(crate) fn exposes(&self, name: &str) -> bool {
+        self.rules.contains_key(name)
+    }
     pub fn device(&self, id: &str) -> Result<&Value> {
-        self.devices
-            .iter()
-            .find(|d| d["target_id"] == id)
+        self.index
+            .get(id)
+            .and_then(|i| self.devices.get(*i))
             .ok_or_else(|| anyhow::anyhow!("NOT_FOUND"))
     }
     pub fn describe(&self, id: &str) -> Result<&Value> {
@@ -254,6 +326,19 @@ impl Catalog {
     pub fn discover(&self, args: &Value) -> Value {
         let mut targets = vec![];
         for t in self.targets.values() {
+            if ["station_id", "device_type"]
+                .iter()
+                .any(|k| args.get(*k).is_some_and(|v| v != &t[*k]))
+            {
+                continue;
+            }
+            if let Some(q) = args["location"].as_str()
+                && !["label", "site", "room", "position"]
+                    .iter()
+                    .any(|k| t["location"][*k] == q)
+            {
+                continue;
+            }
             let names: Vec<_> = t["bindings"]
                 .as_array()
                 .unwrap()
@@ -271,25 +356,37 @@ impl Catalog {
         }
         json!({"protocol":PROTOCOL,"simulation":self.simulation,"control_enabled":self.control&&!self.simulation,"targets":targets})
     }
+    pub(crate) fn check_status(&self, s: &Value) -> Result<()> {
+        check(&self.status, s)
+    }
+    pub(crate) fn check_output(&self, name: &str, v: &Value) -> Result<()> {
+        let rule = self
+            .rules
+            .get(name)
+            .and_then(|t| t.output.as_ref())
+            .ok_or_else(|| anyhow::anyhow!("UNKNOWN_TOOL"))?;
+        check(rule, v).map_err(|_| anyhow::anyhow!("INVALID_RECEIPT"))
+    }
     pub fn validate_call(&self, name: &str, args: &Value) -> Result<()> {
-        let Some(tool) = self.tools.iter().find(|t| t["name"] == name) else {
+        let Some(tool) = self.rules.get(name) else {
             if !self.control && self.caps.contains_key(name) {
                 bail!("CONTROL_DISABLED")
             }
             bail!("UNKNOWN_TOOL")
         };
-        validate(&tool["inputSchema"], args)?;
+        check(&tool.input, args)?;
         if self.caps.contains_key(name) {
-            let t = self.describe(&text(args, "target_id")?)?;
+            let id = args["target_id"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("INVALID_ARGUMENT"))?;
+            let t = self.describe(id)?;
             ensure!(t["revision"] == args["revision"], "REVISION_CHANGED");
-            let b = t["bindings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|x| x["name"] == name)
+            let binding = tool
+                .bindings
+                .get(id)
                 .ok_or_else(|| anyhow::anyhow!("NOT_BOUND"))?;
-            if let Some(limits) = b.get("inputConstraints") {
-                validate(limits, &args["params"])?;
+            if let Some(limits) = binding {
+                check(limits, &args["params"])?;
             }
         }
         Ok(())

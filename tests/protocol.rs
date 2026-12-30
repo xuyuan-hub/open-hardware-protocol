@@ -19,7 +19,7 @@ fn all_examples() {
             g.catalog.caps.len(),
             g.catalog.targets.len()
         ),
-        (17, 12, 14)
+        (19, 14, 18)
     );
     for r in calls() {
         let out = g
@@ -64,7 +64,7 @@ fn handshake_and_discovery() {
             .as_array()
             .unwrap()
             .len(),
-        17
+        19
     );
     let reply = s
         .respond(
@@ -86,11 +86,13 @@ fn all_host_profiles_are_valid() {
         include_str!("../examples/bench-windows.json"),
         include_str!("../examples/bench-linux.json"),
         include_str!("../examples/station.json"),
+        include_str!("../examples/iot.json"),
+        include_str!("../examples/connected-devices.json"),
     ] {
         let cfg = serde_json::from_str(raw).unwrap();
         let c = Catalog::new(Some(&cfg), true).unwrap();
         assert!(!c.simulation);
-        assert_eq!(c.targets.len(), 6);
+        assert_eq!(c.targets.len(), cfg["devices"].as_array().unwrap().len());
         for t in c.targets.values() {
             let s = t.to_string();
             for private in [

@@ -1,5 +1,6 @@
 mod basic;
 mod camera;
+pub(crate) mod iot;
 pub(crate) mod labels;
 pub(crate) mod pdf;
 mod ros;
@@ -8,7 +9,7 @@ mod vda;
 use crate::{Gateway, text};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
-pub use serial::weight;
+
 use std::sync::atomic::AtomicBool;
 
 pub struct Job<'a> {
@@ -18,7 +19,29 @@ pub struct Job<'a> {
     /// Once true, a transport error requires manual review before another attempt.
     pub sent: bool,
 }
-pub fn probe(devices: &[Value], d: &Value) -> Result<Value> {
+pub fn query(
+    c: &crate::catalog::Catalog,
+    name: &str,
+    d: &Value,
+    params: &Value,
+) -> Result<(Value, &'static str)> {
+    match name {
+        "weight_read_v2" if d["driver"] == "serial_scale" => {
+            Ok((serial::weight(d, params)?, "stable_frames"))
+        }
+        "telemetry_read_v2" => c
+            .profiles
+            .get(&text(d, "target_id")?)
+            .ok_or_else(|| anyhow::anyhow!("NOT_BOUND"))?
+            .read_point(d, &text(params, "point")?),
+        _ => bail!("NOT_BOUND"),
+    }
+}
+pub fn probe(c: &crate::catalog::Catalog, d: &Value) -> Result<Value> {
+    if let Some(profile) = c.profiles.get(&text(d, "target_id")?) {
+        return profile.probe(d);
+    }
+    let devices = &c.devices;
     match text(d, "driver")?.as_str() {
         "label_pool" => {
             let members:Vec<_>=labels::members(devices,&d["target_id"]).map(|p|
@@ -47,6 +70,13 @@ pub fn execute(job: &mut Job, out: &mut Value) -> Result<()> {
     let d = job.gateway.catalog.device(&text(job.args, "target_id")?)?;
     let p = &job.args["params"];
     let (state, evidence, result) = match text(d, "driver")?.as_str() {
+        "http_json" | "mqtt_json" if out["capability"] == "property_set_v2" => job
+            .gateway
+            .catalog
+            .profiles
+            .get(&text(d, "target_id")?)
+            .ok_or_else(|| anyhow::anyhow!("NOT_BOUND"))?
+            .set(d, job)?,
         "label_pool" => return labels::execute(job, out),
         "serial_scanner" => ("completed", "serial_frame", serial::scan(d, p)?),
         "uvc" if out["capability"] == "scan_once_v2" => {

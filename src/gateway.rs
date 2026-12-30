@@ -1,9 +1,4 @@
-use crate::{
-    catalog::{Catalog, STATUS, validate},
-    drivers,
-    journal::Journal,
-    now, public_error, simulation, text,
-};
+use crate::{catalog::Catalog, drivers, journal::Journal, now, public_error, simulation, text};
 use anyhow::{Result, ensure};
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
@@ -62,7 +57,7 @@ impl Gateway {
             )
         } else {
             let d = c.device(id)?;
-            match drivers::probe(&c.devices, d) {
+            match drivers::probe(c, d) {
                 Ok(v) if v["reason"].is_string() => (v.clone(), v["reason"].clone(), Value::Null),
                 Ok(v) => (v, Value::Null, json!(true)),
                 Err(e) => (json!({}), json!(public_error(&e)), Value::Null),
@@ -72,12 +67,17 @@ impl Gateway {
             "valid_until":(Utc::now()+chrono::Duration::seconds(10)).to_rfc3339_opts(SecondsFormat::Millis,true),
             "agent_online":true,"online":online,"ready":reason.is_null(),"reason":reason,"details":details,
             "source":if c.simulation{"simulation"}else{"local_driver"}});
-        if !c.simulation && t["device_type"] == "label_printer" && t["target_kind"] == "device" {
+        if !c.simulation
+            && matches!(
+                c.device(id)?["driver"].as_str(),
+                Some("cups_label" | "windows_label")
+            )
+        {
             s["details"]["paper"] = c.device(id)?["paper"].clone();
             s["details"]["paper"]["source"] = "workstation_registration".into();
             s["details"]["printer_number"] = c.device(id)?["printer_number"].clone();
         }
-        validate(&serde_json::from_str(STATUS)?, &s)?;
+        c.check_status(&s)?;
         Ok(s)
     }
     fn job(&self, id: &str) -> Result<Value> {
@@ -115,15 +115,6 @@ impl Gateway {
         }
         Ok(out)
     }
-    fn check_output(&self, name: &str, out: &Value) -> Result<()> {
-        let t = self
-            .catalog
-            .tools
-            .iter()
-            .find(|t| t["name"] == name)
-            .unwrap();
-        validate(&t["outputSchema"], out).map_err(|_| anyhow::anyhow!("INVALID_RECEIPT"))
-    }
     pub fn call(self: &Arc<Self>, name: &str, args: &Value) -> Result<Value> {
         let c = &self.catalog;
         c.validate_call(name, args)?;
@@ -156,7 +147,7 @@ impl Gateway {
         }
         if c.simulation {
             simulation::run(c, name, args, &mut out)?;
-            self.check_output(name, &out)?;
+            c.check_output(name, &out)?;
             if let Some(id) = id {
                 self.log.finish(id, &out)?;
             }
@@ -178,8 +169,8 @@ impl Gateway {
                     sent: false,
                 };
                 let op = r["capability"].as_str().unwrap().to_owned();
-                let result =
-                    drivers::execute(&mut job, &mut r).and_then(|()| gateway.check_output(&op, &r));
+                let result = drivers::execute(&mut job, &mut r)
+                    .and_then(|()| gateway.catalog.check_output(&op, &r));
                 if let Err(err) = result {
                     r["state"] = if job.sent { "review" } else { "failed" }.into();
                     r["evidence"] = public_error(&err).into();
@@ -193,11 +184,12 @@ impl Gateway {
             });
         } else {
             let d = c.device(&text(args, "target_id")?)?;
-            out["result"] = drivers::weight(d, &args["params"])?;
+            let (result, evidence) = drivers::query(c, name, d, &args["params"])?;
+            out["result"] = result;
             out["state"] = "completed".into();
-            out["evidence"] = "stable_frames".into();
+            out["evidence"] = evidence.into();
             out["observed_at"] = now().into();
-            self.check_output(name, &out)?;
+            c.check_output(name, &out)?;
         }
         Ok(out)
     }

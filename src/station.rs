@@ -1,4 +1,4 @@
-use crate::{PROTOCOL, VERSION, catalog::validate, text};
+use crate::{PROTOCOL, catalog::validate, drivers::iot::Profile, text};
 use anyhow::{Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ fn number(v: &Value, min: u64, max: u64) -> Result<u64> {
         .filter(|n| (min..=max).contains(n))
         .ok_or_else(|| anyhow::anyhow!("INVALID_RANGE"))
 }
-fn fields(d: &Value, required: &str, optional: &str, allow: &[&str]) -> Result<()> {
+pub(crate) fn fields(d: &Value, required: &str, optional: &str, allow: &[&str]) -> Result<()> {
     let common = if d["driver"] == "label_pool" {
         "driver permit revision title location target_id"
     } else {
@@ -33,7 +33,8 @@ fn fields(d: &Value, required: &str, optional: &str, allow: &[&str]) -> Result<(
         names.split_whitespace().all(|k| d.get(k).is_some()),
         "MISSING_FIELD"
     );
-    let env = Regex::new("^[A-Z_][A-Z_0-9]{0,99}$")?;
+    static ENV: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new("^[A-Z_][A-Z_0-9]{0,99}$").unwrap());
     for (k, v) in d.as_object().unwrap() {
         ensure!(
             names
@@ -44,7 +45,7 @@ fn fields(d: &Value, required: &str, optional: &str, allow: &[&str]) -> Result<(
         );
         if k.ends_with("_env") {
             ensure!(
-                v.as_str().is_some_and(|s| env.is_match(s)),
+                v.as_str().is_some_and(|s| ENV.is_match(s)),
                 "INVALID_ENV_NAME"
             );
         }
@@ -65,7 +66,7 @@ fn fields(d: &Value, required: &str, optional: &str, allow: &[&str]) -> Result<(
     Ok(())
 }
 fn bind(cap: &str, properties: Value, facts: Value) -> Value {
-    json!({"name":cap,"version":VERSION,"inputConstraints":{"properties":properties},"facts":facts})
+    json!({"name":cap,"inputConstraints":{"properties":properties},"facts":facts})
 }
 fn ros_presets(d: &Value, arm: bool) -> Result<()> {
     let topic = Regex::new("^(/[A-Za-z_][A-Za-z0-9_]*)+$")?;
@@ -222,12 +223,18 @@ fn remote(
     Ok((category, conn))
 }
 
-pub fn register(list: &[Value], caps: &BTreeMap<String, Value>) -> Result<Vec<Value>> {
+pub fn register(
+    list: &[Value],
+    caps: &BTreeMap<String, Value>,
+    profiles: &mut BTreeMap<String, Profile>,
+) -> Result<Vec<Value>> {
     let mut entries = vec![];
     let mut ports = HashSet::new();
     let mut numbers = HashSet::new();
     let media = Regex::new("^[A-Za-z0-9_.-]{1,128}$")?;
     let preset = Regex::new("^[A-Za-z0-9_-]{1,48}$")?;
+    // A shared RTU trunk may have several node addresses, but only one line configuration.
+    let mut buses = BTreeMap::new();
     for d in list {
         let kind = text(d, "driver")?;
         let mut bindings = vec![];
@@ -383,21 +390,52 @@ pub fn register(list: &[Value], caps: &BTreeMap<String, Value>) -> Result<Vec<Va
                 }
                 ("camera", "USB UVC", "指定相机单帧采集或扫码".to_string())
             }
+            "mqtt_json" | "http_json" | "modbus_tcp" | "modbus_rtu" => {
+                let profile = Profile::register(d, &mut bindings, &mut ports)?;
+                let conn = profile.connection();
+                let title = text(d, "title")?;
+                let category = d["category"].as_str().unwrap();
+                if kind == "modbus_rtu" {
+                    let name = d["port_env"].to_string();
+                    let settings = (&d["baudrate"], &d["parity"], &d["stop_bits"]);
+                    ensure!(
+                        !ports.contains(&name)
+                            && buses.insert(name, settings).is_none_or(|x| x == settings),
+                        "BUS_CONFLICT"
+                    );
+                }
+                ensure!(
+                    profiles.insert(text(d, "target_id")?, profile).is_none(),
+                    "TARGET_CONFLICT"
+                );
+                (category, conn, format!("{title} · {conn}"))
+            }
             _ => {
                 let (category, conn) = remote(d, &kind, caps, &mut bindings)?;
                 (category, conn, format!("{} · {}", text(d, "title")?, conn))
             }
         };
-        for key in ["port_env", "queue_env", "camera_env", "endpoint"] {
-            if let Some(v) = d.get(key) {
-                let ident = if kind == "vda5050" {
-                    format!("{v}/{}/{}", d["manufacturer"], d["serial"])
-                } else if key == "endpoint" {
-                    format!("{v}/{}", d["action"])
-                } else {
-                    format!("{v}")
-                };
-                ensure!(ports.insert(ident), "DUPLICATE_ENDPOINT");
+        for b in &mut bindings {
+            let cap = caps
+                .get(&text(b, "name")?)
+                .ok_or_else(|| anyhow::anyhow!("UNKNOWN_CAPABILITY"))?;
+            b["version"] = cap["version"].clone();
+        }
+        if !profiles.contains_key(&text(d, "target_id")?) {
+            for key in ["port_env", "queue_env", "camera_env", "endpoint"] {
+                if let Some(v) = d.get(key) {
+                    let ident = if kind == "vda5050" {
+                        format!("{v}/{}/{}", d["manufacturer"], d["serial"])
+                    } else if key == "endpoint" {
+                        format!("{v}/{}", d["action"])
+                    } else {
+                        format!("{v}")
+                    };
+                    ensure!(
+                        !buses.contains_key(&ident) && ports.insert(ident),
+                        "DUPLICATE_ENDPOINT"
+                    );
+                }
             }
         }
         e["device_type"] = json!(category);

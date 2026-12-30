@@ -261,36 +261,10 @@ fn reject_unexpected_joints() {
     ros(true, true, false);
 }
 
-fn packet(s: &mut TcpStream) -> (u8, Vec<u8>) {
-    let mut byte = [0];
-    s.read_exact(&mut byte).unwrap();
-    let kind = byte[0];
-    let mut size = 0;
-    for i in 0..4 {
-        s.read_exact(&mut byte).unwrap();
-        size |= usize::from(byte[0] & 127) << (7 * i);
-        if byte[0] < 128 {
-            break;
-        }
-    }
-    let mut data = vec![0; size];
-    s.read_exact(&mut data).unwrap();
-    (kind, data)
-}
+mod support;
+use support::packet;
 fn publish(s: &mut TcpStream, retained: bool, v: &Value) {
-    let topic = b"uagv/v2/DemoMaker/DEMO1/state";
-    let mut data = (topic.len() as u16).to_be_bytes().to_vec();
-    data.extend(topic);
-    data.extend(v.to_string().bytes());
-    let mut header = vec![if retained { 0x31 } else { 0x30 }];
-    let mut n = data.len();
-    while n >= 128 {
-        header.push(128 + (n % 128) as u8);
-        n /= 128;
-    }
-    header.push(n as u8);
-    header.extend(data);
-    s.write_all(&header).unwrap();
+    support::publish(s, b"uagv/v2/DemoMaker/DEMO1/state", retained, v)
 }
 #[test]
 fn vda_pause_requires_fresh_state() {

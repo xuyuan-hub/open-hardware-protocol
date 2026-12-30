@@ -1,0 +1,6 @@
+{
+  "room-climate": {"temperature":235, "humidity":55, "brightness":10},
+  "work-light": {"power":"OFF"},
+  "meter-a": {"voltage":2305, "energy":48.25},
+  "door-a": {"open":false, "temperature":-45}
+}

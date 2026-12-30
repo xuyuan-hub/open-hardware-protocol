@@ -1,7 +1,7 @@
 use super::Job;
-use crate::{binding, now, text};
+use crate::{now, text};
 use anyhow::{Result, bail, ensure};
-use rumqttc::{Client, Event, Incoming, MqttOptions, QoS, Transport};
+use rumqttc::{Client, Event, Incoming, QoS};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -23,19 +23,7 @@ fn valid(d: &Value, s: &Value) -> bool {
 }
 pub fn exchange(d: &Value, mut job: Option<&mut Job>) -> Result<Value> {
     let u = Url::parse(&text(d, "endpoint")?)?;
-    let tls = u.scheme() == "mqtts";
-    let name = format!("ohp-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
-    let mut opts = MqttOptions::new(
-        name,
-        u.host_str().unwrap(),
-        u.port().unwrap_or(if tls { 8883 } else { 1883 }),
-    );
-    if tls {
-        opts.set_transport(Transport::tls_with_default_config());
-    }
-    if d.get("user_env").is_some() {
-        opts.set_credentials(binding(d, "user_env")?, binding(d, "password_env")?);
-    }
+    let opts = super::iot::mqtt_options(d, &u)?;
     let base = format!(
         "uagv/v2/{}/{}/",
         text(d, "manufacturer")?,

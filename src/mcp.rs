@@ -50,7 +50,7 @@ impl Session {
                 let Some(name) = p["name"].as_str() else {
                     return Some(fail(id, -32602, "Missing tool name"));
                 };
-                if !g.catalog.tools.iter().any(|t| t["name"] == name) {
+                if !g.catalog.exposes(name) {
                     return Some(fail(id, -32602, "Unknown tool"));
                 }
                 let empty = json!({});

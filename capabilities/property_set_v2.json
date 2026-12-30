@@ -1,0 +1,21 @@
+{
+  "name":"property_set_v2", "version":"2.1.0", "title":"设置已授权属性",
+  "description":"只设置登记属性的目标值。按 describe_device 给出的类型、枚举或范围调用。回执只证明接口或消息代理受理，需要再读取测点核实设备状态。",
+  "target_kind":"device", "mode":"action", "effect":"actuate", "cancellable":false,
+  "inputSchema":{
+    "type":"object","additionalProperties":false,"required":["property","value"],
+    "properties":{
+      "property":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,47}$"},
+      "value":{"type":["number","boolean","string"],"maxLength":64}
+    }
+  },
+  "outputSchema":{
+    "type":"object","additionalProperties":false,"required":["property","requested","confirmed"],
+    "properties":{
+      "property":{"type":"string","minLength":1},
+      "requested":{"type":["number","boolean","string"]},
+      "confirmed":{"const":false}
+    }
+  },
+  "errors":["INVALID_ARGUMENT","CONTROL_DISABLED","NOT_BOUND","UNCONFIRMED","DEVICE_HELD","REQUEST_CONFLICT"]
+}

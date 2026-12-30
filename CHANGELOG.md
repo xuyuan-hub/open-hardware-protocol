@@ -1,5 +1,13 @@
 # 版本记录
 
+## v2.1.0
+
+- 增加 [HTTP JSON、MQTT JSON、Modbus TCP 和 Modbus RTU](docs/iot.md) 四种接入方式。`telemetry_read_v2` 统一读取测点，`property_set_v2` 支持授权的 JSON 属性写入。Modbus 只读。
+- 增加[设备配置](examples/connected-devices.json)和[架构图](README.md#架构图)。模型可以按位置、工位、设备类型和能力组合筛选，再查看每台设备的参数约束。
+- 网关按目标和工具建立索引，启动时编译参数与回执校验规则，HTTP 驱动共享连接池。写入结果区分接口受理与现场核实。
+- 沿用 `open-hardware-protocol/2.0` 和既有设备登记格式。新能力按 `2.1.0` 版本登记。离线演示提供 18 个设备和设备池、14 种能力、19 个 MCP 工具及 20 条调用样例。
+- 安装时先核对未完成的任务，再替换程序并对原配置运行 `--check`。登记新设备可从[通用配置](examples/iot.json)复制条目。更新已有设备的映射或权限时增加 `revision`。
+
 ## v2.0.0
 
 - 主语言改为 Rust。入口位于 [src/main.rs](src/main.rs)，网关和任务管理位于 [src/gateway.rs](src/gateway.rs) 与 [src/journal.rs](src/journal.rs)。本地系统接口辅助代码集中在 [native](native)。

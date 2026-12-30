@@ -2,6 +2,10 @@
 
 这份清单按控制接口选型。相同品牌的不同固件可能需要不同适配器。下面列出的硬件是候选配置，测试边界见[验证范围](validation.md)。
 
+## 物联网与工业仪表
+
+[接入指南](iot.md)说明 HTTP JSON、MQTT JSON、Modbus TCP、Modbus RTU 的设备配置和报文处理。可直接试用[通用示例](../examples/iot.json)或[型号示例](../examples/connected-devices.json)。Modbus 只读，JSON 写操作限于已登记的属性和取值。
+
 ## 本地外设
 
 标签打印、串口秤、扫码器与 UVC 相机请使用[外设驱动与配置指南](bench.md)。这些设备与下面的六个网络适配器可以放在同一配置的 `devices` 数组中。不能复用已登记的目标编号。

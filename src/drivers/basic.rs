@@ -10,17 +10,30 @@ use std::{
 };
 use url::Url;
 const WAIT: Duration = Duration::from_secs(6);
+pub(super) fn hostname(u: &Url) -> Result<&str> {
+    let host = u
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("INVALID_ENDPOINT"))?;
+    // URL serializes IPv6 with brackets. Socket resolution takes just the IP.
+    Ok(host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host))
+}
 pub fn connect(u: &Url, default: u16) -> Result<TcpStream> {
-    let addrs = (
-        u.host_str()
-            .ok_or_else(|| anyhow::anyhow!("INVALID_ENDPOINT"))?,
-        u.port().unwrap_or(default),
-    )
-        .to_socket_addrs()?;
+    connect_with_timeout(u, default, WAIT)
+}
+pub(super) fn connect_with_timeout(u: &Url, default: u16, wait: Duration) -> Result<TcpStream> {
+    let until = std::time::Instant::now() + wait;
+    let addrs = (hostname(u)?, u.port().unwrap_or(default)).to_socket_addrs()?;
     for addr in addrs {
-        if let Ok(sock) = TcpStream::connect_timeout(&addr, WAIT) {
-            sock.set_write_timeout(Some(WAIT))?;
-            sock.set_read_timeout(Some(WAIT))?;
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        if let Ok(sock) = TcpStream::connect_timeout(&addr, left) {
+            sock.set_write_timeout(Some(left))?;
+            sock.set_read_timeout(Some(left))?;
             return Ok(sock);
         }
     }
@@ -44,12 +57,23 @@ fn allowed(d: &Value, state: &str) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+/// One bounded pool. Controllers attach credentials and timeout per request.
+pub(super) fn http_client() -> Result<&'static Client> {
+    static CLIENT: std::sync::LazyLock<reqwest::Result<Client>> = std::sync::LazyLock::new(|| {
+        Client::builder()
+            .no_proxy()
+            .retry(reqwest::retry::never())
+            .redirect(Policy::none())
+            .pool_max_idle_per_host(4)
+            .timeout(WAIT)
+            .build()
+    });
+    CLIENT
+        .as_ref()
+        .map_err(|_| anyhow::anyhow!("HTTP_UNAVAILABLE"))
+}
 pub fn http(d: &Value, job: Option<&mut Job>) -> Result<Value> {
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .timeout(WAIT)
-        .build()?;
+    let client = http_client()?;
     let base = text(d, "endpoint")?;
     let base = base.trim_end_matches('/');
     let octo = d["driver"] == "octoprint";

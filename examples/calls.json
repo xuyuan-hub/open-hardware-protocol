@@ -169,5 +169,69 @@
         "remainder": "second_outlet"
       }
     }
+  },
+  {
+    "name": "telemetry_read_v2",
+    "arguments": {
+      "target_id": "room-climate",
+      "revision": 1,
+      "params": {
+        "point": "temperature"
+      }
+    }
+  },
+  {
+    "name": "telemetry_read_v2",
+    "arguments": {
+      "target_id": "work-light",
+      "revision": 1,
+      "params": {
+        "point": "power"
+      }
+    }
+  },
+  {
+    "name": "telemetry_read_v2",
+    "arguments": {
+      "target_id": "meter-a",
+      "revision": 1,
+      "params": {
+        "point": "voltage"
+      }
+    }
+  },
+  {
+    "name": "telemetry_read_v2",
+    "arguments": {
+      "target_id": "door-a",
+      "revision": 1,
+      "params": {
+        "point": "open"
+      }
+    }
+  },
+  {
+    "name": "property_set_v2",
+    "arguments": {
+      "target_id": "room-climate",
+      "revision": 1,
+      "request_id": "f602d101-2153-4c92-9c50-475e6de2db10",
+      "params": {
+        "property": "brightness",
+        "value": 35
+      }
+    }
+  },
+  {
+    "name": "property_set_v2",
+    "arguments": {
+      "target_id": "work-light",
+      "revision": 1,
+      "request_id": "f602d101-2153-4c92-9c50-475e6de2db11",
+      "params": {
+        "property": "power",
+        "value": "ON"
+      }
+    }
   }
 ]

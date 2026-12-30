@@ -1,23 +1,10 @@
 # Open Hardware Protocol 2.0
 
-**标识** `open-hardware-protocol/2.0`　**发行版** `v2.0.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
+**标识** `open-hardware-protocol/2.0`　**发行版** `v2.1.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
 本协议定义设备对调用方提供什么信息、参数如何校验、动作如何追踪。参考网关使用 [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 暴露这些能力。设备端保留自己的通信协议。
 
-```mermaid
-flowchart LR
-    C[AI 或 MCP 客户端] <-->|stdio| G[工位网关]
-    R[登记信息与授权] --> G
-    G <--> J[(本机任务记录)]
-    G --> L[标签设备池] --> P2[CUPS 或 Windows 打印队列]
-    G <--> S[串口电子秤与扫码器]
-    G <--> V2[UVC 相机]
-    G <-->|HTTP| P[OctoPrint 或 Moonraker]
-    G <-->|WebSocket| B[rosbridge]
-    B <-->|ROS 2 Action| A[移动机器人或机械臂]
-    G <-->|MQTT| V[VDA 5050 调度域]
-    G <-->|TCP| U[UR Dashboard]
-```
+[架构图](../README.md#架构图)展示了 MCP、工位网关与各类设备的关系。发行版 2.1.0 增加了两种能力，沿用 `open-hardware-protocol/2.0` 的外层消息格式。每项能力单独声明版本。
 
 ## 登记与标识
 
@@ -38,7 +25,7 @@ flowchart LR
 
 | MCP 工具 | 参数 | 返回 |
 | --- | --- | --- |
-| `discover_devices` | 可选 `capability` | 目标编号、类别、位置、修订及该实例的功能名 |
+| `discover_devices` | 可选 `capability`、`station_id`、`device_type`、`location` | 目标编号、类别、位置、修订及该实例的功能名 |
 | `describe_device` | `target_id` | 实例登记和各项功能的 `effectiveInputSchema`、输出模式、副作用与取消能力 |
 | `read_device_status` | `target_id` | 状态快照。就绪只表明相应接口可用。还要核对当前命令、控制权限和现场条件 |
 | `get_device_job` | `request_id` | 按原号查询队列、目标、实际执行设备、结果和证据 |
@@ -48,14 +35,22 @@ flowchart LR
 
 | 模式 | 意义 | 示例 |
 | --- | --- | --- |
-| `query` | 读取目前值 | 稳定净重 |
-| `action` | 有副作用的单项请求 | 暂停打印、拍一张照片 |
+| `query` | 读取目前值 | 稳定净重、测点读数 |
+| `action` | 有副作用的单项请求 | 暂停打印、拍照、设置属性 |
 | `job` | 可跟踪执行的任务 | 导航、执行预设轨迹、按纸型提交标签 |
 | `event` | 按游标取变化 | 到位传感器 |
 
 参数须同时满足功能的 `inputSchema` 和登记记录的 `inputConstraints`。实例只能收紧约束。绑定版本须与模板完全一致。工具输入可包含数值、数组、嵌套对象、枚举和条件组合。单位在字段名或 `x-unit` 中标出。JSON Schema 的 default 不自动填充。实例限制支持字段选择、枚举、常量、上下界、步长和长度限制。实际动作在驱动里还有设备状态检查。
 
 例如，机械臂的对外参数是 `{"trajectory":"inspect"}`。工位把名字映射为一条已验证的轨迹。调用方不能在本次请求追加关节角、速度、文件路径或脚本。修改轨迹后应递增设备修订号。
+
+### 物联网设备
+
+筛选条件同时生效，均为精确匹配。位置可匹配 `location` 内的 `label`、`site`、`room` 或 `position`。发现结果只返回已登记目标。用 `read_device_status` 探测当前连接，再读取实际需要的测点。
+
+- [telemetry_read_v2](../capabilities/telemetry_read_v2.json) 接受 `{"point":"temperature"}`。绑定中的 `facts.points` 列出名称、类型和单位，`inputConstraints` 限制可读测点。`received_at` 是网关接收时间。
+- [property_set_v2](../capabilities/property_set_v2.json) 接受 `{"property":"brightness","value":35}`。`facts.properties` 逐项给出 `valueSchema`。网关从登记配置生成 `oneOf`，确保属性名和取值类型、范围或选项配套。实际发送前还要核对请求号及控制权限。
+- `http_accepted` 与 `mqtt_puback` 都是 `submitted` 级别的证据。`confirmed` 为 `false`。可再次读取相应测点核对状态。无新样本时保持未确认。详见[设备协议实现与样例](iot.md)。
 
 ### 本机外设
 

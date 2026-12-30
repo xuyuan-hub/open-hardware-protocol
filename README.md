@@ -1,16 +1,52 @@
 # Open Hardware Protocol
 
-**[v2.0.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.0.0)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
+**[v2.1.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
-通过一个 MCP 服务发现硬件，读取位置和能力，校验参数，提交任务，再用请求号查看结果。设备协议留在工位侧，模型只看得到现场允许的动作和参数。
+AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
-One Rust MCP gateway for label printers, serial scales, cameras, scanners, 3D printers, mobile robots and robot arms. Includes a simulator and versioned JSON Schemas. **Simulation by default.** Hardware control requires both a station allowlist and an explicit startup flag.
+A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. Runs offline by default.
 
-[快速上手](#快速上手) · [打印、称重与拍摄](docs/bench.md) · [协议规范](docs/protocol.md) · [设备接入与资料](docs/adapters.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+[快速上手](#快速上手) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+
+## 架构图
+
+![AI 应用经 MCP 连接 Rust 网关，网关用不同驱动访问物联网设备、本机外设和机器人](docs/architecture.svg)
+
+### 协议如何工作
+
+1. **登记和发现**　网关启动时读取本地配置，把每台设备的位置、用途、测点和允许的操作整理成[设备目录](src/catalog.rs)。AI 用 `discover_devices` 按位置、工位、类型或能力筛选，用 `describe_device` 取得修订号、参数范围和单位。地址、凭据、主题和寄存器映射留在本机。
+2. **校验和通信**　[MCP 客户端](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 通过标准输入输出发送 JSON-RPC。网关核对目标、修订号、授权和 JSON Schema，再把命名参数交给[设备驱动](src/drivers)。例如，读取 `temperature` 时，HTTP 驱动提取 JSON 字段，Modbus 驱动读取指定寄存器，两者都返回带单位的值。
+3. **查询和控制**　读数直接返回。实际控制需要在工位配置中登记 `permit` 并用 `--enable-control` 启动。网关先把请求号和摘要写入 [SQLite](src/journal.rs)，再异步派发。用 `get_device_job` 查实际设备、状态和证据。接口受理后如需确认物理结果，还要回读设备。
+
+例如，读取样品间的温度。下面是 `tools/call` 的 `params`，可在内置模拟中使用。
+
+```json
+{
+  "name": "telemetry_read_v2",
+  "arguments": {
+    "target_id": "room-climate",
+    "revision": 1,
+    "params": {"point": "temperature"}
+  }
+}
+```
+
+[示例配置](examples/iot.json)把 `temperature` 映射到 `/sensors/temperature_tenths`。原始值 `235` 乘以 `0.1` 得到 **23.5 °C**。换用其他型号时，只要字段或寄存器能表达同一测点，修改配置即可。完整交互见[接入指南](docs/iot.md)。
 
 ## 支持控制哪些硬件
 
-表中均有可运行的驱动代码。**本版通过自动化测试，尚未逐款实机验收。** 型号供选型和核对接口使用。兼容性取决于设备输出格式、系统驱动、固件和现场配置。
+以下驱动已实现。**验证使用模拟对端，具体机型仍需实机验收。** 接入前请核对设备接口、固件和输出格式。
+
+### 物联网与工业仪表
+
+| 硬件示例 | 通信协议 | 可调用的功能 | 当前边界 |
+| --- | --- | --- | --- |
+| 温湿度计、[Shelly Plus 1PM](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen2/ShellyPlus1PM/) | HTTP(S) + JSON | GET 读取嵌套字段并换算单位，可按配置 POST 单个属性 | 读写必须同源。Shelly 示例只读功率、电压和输出状态 |
+| [小米温湿度计](https://www.zigbee2mqtt.io/devices/WSDCGQ01LM.html)、[宜家调光灯](https://www.zigbee2mqtt.io/devices/LED2103G5.html) | MQTT 3.1.1 + JSON，可用 TLS | 订阅状态，按枚举或范围设置开关、亮度 | Zigbee 设备需经 Zigbee2MQTT。按需等待新消息，忽略保留消息 |
+| 电能表、PLC、远程 I/O | Modbus TCP | 按单元号读取线圈、离散输入和寄存器 | 仅读取功能码 01–04。支持有符号数、浮点数和双寄存器换序 |
+| RS-485 温度探头、门磁模块 | Modbus RTU | 按从站地址读同类测点，核验帧长度和 CRC | 只读。同一总线的串口参数须一致，从站地址须唯一 |
+
+[四种协议配置](examples/iot.json) · [三款设备配置](examples/connected-devices.json) · [测点与属性映射](docs/iot.md) · [驱动实现](src/drivers/iot)
 
 ### 标签打印、称重、拍摄与扫码
 
@@ -39,20 +75,21 @@ One Rust MCP gateway for label printers, serial scales, cameras, scanners, 3D pr
 
 ### 仍为离线示例
 
-物控板的定时补光、数字输入变化和数粒机任务目前只有功能定义与模拟实现。公共版尚未提供通用 Modbus 驱动、数粒机驱动或跨网注册服务器。设备通过本地配置登记，多个客户端可共用同一工位配置和任务记录。
+物控板的定时补光、数字输入变化和数粒机任务目前只有功能定义与模拟实现。公共版通过本机配置登记设备，尚未实现跨网注册服务器。
 
-[全部功能定义](capabilities) · [设备和池的登记样例](examples/registrations.json) · [14 个调用样例](examples/calls.json)
+[全部功能定义](capabilities) · [设备和池的登记样例](examples/registrations.json) · [20 个调用样例](examples/calls.json)
 
 ## 快速上手
 
-**在 Apple 芯片的 Mac 上**，从 [v2.0.0 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.0.0) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
+**在 Apple 芯片的 Mac 上**，从 [v2.1.0 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-tar -xzf open-hardware-protocol-2.0.0-macos-arm64.tar.gz
-cd open-hardware-protocol-2.0.0-macos-arm64
+tar -xzf open-hardware-protocol-2.1.0-macos-arm64.tar.gz
+cd open-hardware-protocol-2.1.0-macos-arm64
 ./open-hardware --check
 ./open-hardware --demo
+./open-hardware --config examples/iot.json --check
 ```
 
 **从源码安装**，需要当前稳定版 Rust、Cargo 和本机 C 编译工具链。网关、协议校验、任务记录、二维码排版和驱动调度均由 Rust 实现。运行核心程序无需 Python。Windows GDI 打印和 Linux、Windows 相机用到可选的 Python 辅助程序。macOS 相机另用 Swift，具体见[外设接入](docs/bench.md)。
@@ -65,7 +102,7 @@ cargo run --locked -- --demo
 cargo install --locked --path .
 ```
 
-`--demo` 执行 14 个内置调用并输出标为 `simulation: true` 的回执。省略参数时启动离线 MCP 服务。将下方 `command` 换成可执行文件的绝对路径。Windows 使用 `open-hardware.exe`。工位配置和调用请使用协议 2.0 及 `_v2` 功能名，升级步骤见[版本记录](CHANGELOG.md)。
+`--demo` 执行 20 个内置调用并输出标为 `simulation: true` 的回执。省略参数时启动离线 MCP 服务。将下方 `command` 换成可执行文件的绝对路径。Windows 使用 `open-hardware.exe`。工位配置和调用请使用协议 2.0 及 `_v2` 功能名，升级步骤见[版本记录](CHANGELOG.md)。
 
 ```json
 {
@@ -95,11 +132,11 @@ cargo install --locked --path .
 
 ## 接入实际设备
 
-打印机、电子秤、相机和扫码器直接看[外设接入步骤](docs/bench.md)。接入机器人与 3D 打印机时按下列步骤配置。
+传感器、仪表和智能灯具见[物联网接入](docs/iot.md)。打印机、电子秤、相机和扫码器见[外设接入步骤](docs/bench.md)。接入机器人与 3D 打印机时按下列步骤配置。
 
 1. 复制 [station.json](examples/station.json) 到版本库外，保留实际设备。填写位置、控制端地址、允许的动作和预设。示例地址使用 `.invalid`，示例坐标和轨迹只用于模拟。
 2. 先执行下方第一行离线检查，再用第二行启动只读 MCP。stdio 服务由客户端启动并经标准输入输出通信。密钥通过本地环境变量提供。
-3. 按[接入指南](docs/adapters.md)逐台验收。经现场授权并确认设备侧保护有效后，才在客户端启动参数中增加 `--enable-control`。只开放 `permit` 内的动作。设为 `[]` 可保持单台设备只读。
+3. 按[接入指南](docs/adapters.md)逐台验收。经现场授权并确认设备侧保护有效后，才在客户端启动参数中增加 `--enable-control`。只开放 `permit` 内的动作。物联网设备只读时使用 `["read"]`。
 
 ```sh
 open-hardware --config /path/to/station.json --check

@@ -1,0 +1,48 @@
+{
+  "protocol":"open-hardware-protocol/2.0",
+  "devices":[
+    {
+      "target_id":"room-climate", "station_id":"demo-hub", "revision":1,
+      "title":"环境监测与指示灯", "category":"environment_sensor", "location":{"label":"样品间","position":"入口"},
+      "manufacturer":null, "model":null, "driver":"http_json",
+      "endpoint":"https://sensor.example.invalid/status", "write_endpoint":"https://sensor.example.invalid/indicator",
+      "token_env":"EXAMPLE_SENSOR_TOKEN", "timeout_ms":3000, "permit":["read","set"],
+      "points":{
+        "temperature":{"title":"室内温度","type":"number","pointer":"/sensors/temperature_tenths","scale":0.1,"unit":"°C"},
+        "humidity":{"title":"相对湿度","type":"number","pointer":"/sensors/humidity","unit":"%"},
+        "brightness":{"title":"指示灯亮度","type":"number","pointer":"/led","unit":"%"}
+      },
+      "properties":{"brightness":{"title":"指示灯亮度","type":"integer","field":"led","minimum":0,"maximum":100,"unit":"%"}}
+    },
+    {
+      "target_id":"work-light", "station_id":"demo-hub", "revision":1,
+      "title":"工作灯", "category":"light", "location":{"label":"样品间","position":"操作台"},
+      "manufacturer":null, "model":null, "driver":"mqtt_json",
+      "endpoint":"mqtts://broker.example.invalid:8883", "topic":"demo/light/state", "command_topic":"demo/light/set",
+      "user_env":"EXAMPLE_MQTT_USER", "password_env":"EXAMPLE_MQTT_PASSWORD", "timeout_ms":5000, "permit":["read","set"],
+      "points":{"power":{"title":"开关状态","type":"string","pointer":"/state"}},
+      "properties":{"power":{"title":"灯开关","type":"string","field":"state","choices":["ON","OFF"]}}
+    },
+    {
+      "target_id":"meter-a", "station_id":"demo-hub", "revision":1,
+      "title":"电能表", "category":"power_meter", "location":{"label":"配电间","position":"一号柜"},
+      "manufacturer":null, "model":null, "driver":"modbus_tcp",
+      "endpoint":"tcp://meter.example.invalid:502", "unit_id":1, "timeout_ms":2000, "permit":["read"],
+      "points":{
+        "voltage":{"title":"电压","type":"number","unit":"V","scale":0.1,"register":{"table":"input","address":0,"format":"u16"}},
+        "energy":{"title":"累计电量","type":"number","unit":"kWh","register":{"table":"holding","address":16,"format":"f32","swap_words":true}}
+      }
+    },
+    {
+      "target_id":"door-a", "station_id":"demo-hub", "revision":1,
+      "title":"门磁与温度模块", "category":"remote_io", "location":{"label":"样品间","position":"后门"},
+      "manufacturer":null, "model":null, "driver":"modbus_rtu",
+      "port_env":"EXAMPLE_RS485", "baudrate":9600, "parity":"even", "stop_bits":1,
+      "unit_id":7, "timeout_ms":1200, "permit":["read"],
+      "points":{
+        "open":{"title":"门已打开","type":"boolean","register":{"table":"discrete","address":0,"format":"bool"}},
+        "temperature":{"title":"探头温度","type":"number","unit":"°C","scale":0.1,"register":{"table":"holding","address":1,"format":"i16"}}
+      }
+    }
+  ]
+}

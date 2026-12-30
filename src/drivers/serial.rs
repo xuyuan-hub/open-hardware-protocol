@@ -13,8 +13,10 @@ pub fn units(frame: &str) -> Result<u64> {
     if frame.starts_with("US,") {
         bail!("UNSTABLE")
     }
-    let re = Regex::new(r"^ST,(NT|GS|TR),([+-]) *([0-9]+)(?:\.([0-9]+))? *(kg|g)\r\n$")?;
-    let m = re
+    static FRAME: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^ST,(NT|GS|TR),([+-]) *([0-9]+)(?:\.([0-9]+))? *(kg|g)\r\n$").unwrap()
+    });
+    let m = FRAME
         .captures(frame)
         .ok_or_else(|| anyhow::anyhow!("INVALID_FRAME"))?;
     ensure!(&m[1] == "NT" && &m[2] == "+", "NOT_NET");
@@ -50,7 +52,7 @@ pub fn port(d: &Value) -> Result<String> {
     }
     Ok(name)
 }
-fn open(d: &Value) -> Result<Box<dyn SerialPort>> {
+pub(super) fn open(d: &Value) -> Result<Box<dyn SerialPort>> {
     let name = port(d)?;
     // Darwin pseudo terminals lack IOSSIOSPEED. USB serial ports still use the configured rate.
     let speed = if cfg!(target_os = "macos") && Regex::new(r"^/dev/ttys[0-9]+$")?.is_match(&name) {
@@ -58,7 +60,19 @@ fn open(d: &Value) -> Result<Box<dyn SerialPort>> {
     } else {
         d["baudrate"].as_u64().unwrap() as u32
     };
+    let parity = match d["parity"].as_str() {
+        Some("even") => serialport::Parity::Even,
+        Some("odd") => serialport::Parity::Odd,
+        _ => serialport::Parity::None,
+    };
+    let stop = if d["stop_bits"] == 2 {
+        serialport::StopBits::Two
+    } else {
+        serialport::StopBits::One
+    };
     let stream = serialport::new(name, speed)
+        .parity(parity)
+        .stop_bits(stop)
         .timeout(Duration::from_millis(d["timeout_ms"].as_u64().unwrap()))
         .open()
         .map_err(|_| anyhow::anyhow!("SERIAL_UNAVAILABLE"))?;

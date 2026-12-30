@@ -32,6 +32,18 @@ pub fn run(c: &Catalog, name: &str, a: &Value, out: &mut Value) -> Result<()> {
             }
             json!({"status":out["state"],"pages":p["codes"].as_array().unwrap().len(),"printer_number":hit.then_some(1),"queue":hit.then_some("SIM"),"spool_job":hit.then_some("SIM-1"),"cups_state":null,"physical_output":"unknown"})
         }
+        "telemetry_read_v2" => {
+            let id = text(a, "target_id")?;
+            c.profiles
+                .get(&id)
+                .ok_or_else(|| anyhow::anyhow!("UNKNOWN_POINT"))?
+                .simulated_reading(&id, &text(p, "point")?)?
+        }
+        "property_set_v2" => {
+            out["state"] = "submitted".into();
+            out["evidence"] = "simulated_ack".into();
+            json!({"property":p["property"],"requested":p["value"],"confirmed":false})
+        }
         "weight_read_v2" => {
             json!({"net_g":"59.6500","stable":true,"sampled_at":timestamp,"reading_id":uuid::Uuid::new_v4().to_string()})
         }
