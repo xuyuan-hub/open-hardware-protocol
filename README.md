@@ -2,11 +2,11 @@
 
 **[v2.1.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
-AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
+Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
 A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. Runs offline by default.
 
-[快速上手](#快速上手) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+[快速上手](#快速上手) · [服务器发现设备](#业务服务器如何发现硬件) · [LLM 调用](#llm-如何通过-mcp-调用设备) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
 
 ## 架构图
 
@@ -14,9 +14,103 @@ A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. R
 
 ### 协议如何工作
 
-1. **登记和发现**　网关启动时读取本地配置，把每台设备的位置、用途、测点和允许的操作整理成[设备目录](src/catalog.rs)。AI 用 `discover_devices` 按位置、工位、类型或能力筛选，用 `describe_device` 取得修订号、参数范围和单位。地址、凭据、主题和寄存器映射留在本机。
-2. **校验和通信**　[MCP 客户端](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 通过标准输入输出发送 JSON-RPC。网关核对目标、修订号、授权和 JSON Schema，再把命名参数交给[设备驱动](src/drivers)。例如，读取 `temperature` 时，HTTP 驱动提取 JSON 字段，Modbus 驱动读取指定寄存器，两者都返回带单位的值。
-3. **查询和控制**　读数直接返回。实际控制需要在工位配置中登记 `permit` 并用 `--enable-control` 启动。网关先把请求号和摘要写入 [SQLite](src/journal.rs)，再异步派发。用 `get_device_job` 查实际设备、状态和证据。接口受理后如需确认物理结果，还要回读设备。
+**Rust 网关是工位上的 MCP 服务器。** 工位就是连接硬件的电脑。AI 应用或工位程序作为 MCP 客户端启动网关，通过 [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 收发 JSON-RPC 消息，每行一条。OHP 定义设备信息、能力参数和执行回执。
+
+- **网关建立目录**　启动时读取[工位配置](examples/bench.json)，按 `target_id` 建立[设备目录](src/catalog.rs)，记录位置、用途和能力。`discover_devices` 只查已登记的目标，不扫描局域网。设备在目录中仍可能离线，实机模式下用 `read_device_status` 调用驱动检查连接。
+- **驱动与硬件通信**　[驱动](src/drivers)把同一类请求翻译成设备自己的指令。例如，读取温度可以通过 HTTP 取 JSON 字段，也可以通过 Modbus 读寄存器。标签机由系统打印队列驱动，USB 线连接在工位上。地址、密钥和寄存器映射保留在本机。
+
+### 业务服务器如何发现硬件
+
+**工位主动上报，业务服务器根据心跳维护设备列表。** 以共享标签打印为例，工位通过 HTTPS 或 SSH 隧道里的 HTTP 轮询服务器，服务器在响应中返回任务。工位无需开放入站端口。
+
+公共版 OHP v2.1.0 提供本机网关和驱动。下图中的工位程序、跨工位注册和共享队列属于业务系统，需要接入方提供。
+
+```mermaid
+sequenceDiagram
+    participant A as AI 应用
+    participant S as 业务服务器
+    participant W as 工位程序
+    participant G as 本机 OHP 网关
+    W->>G: 通过 MCP 查询设备和状态
+    G-->>W: 01 号就绪，纸型 30 × 20 mm
+    W->>S: 认证轮询，上报设备状态
+    S-->>W: 暂无任务
+    A->>S: 通过 MCP 查询可用打印机
+    S-->>A: 01 号可用
+    A->>S: 提交 30 × 20 mm 标签
+    S-->>A: 返回任务号
+    W->>S: 下一次轮询
+    S-->>W: 返回匹配的任务和任务号
+    W->>G: 取得执行权后调用 label_print_v2
+    G-->>W: 执行回执，运行中可按原号查询
+    W->>S: 回传执行结果
+    A->>S: 按任务号查询
+    S-->>A: 01 号机，系统队列已受理
+```
+
+下面三个 HTTP 接口是业务系统的集成示例，OHP 网关本身只提供本地 MCP 接口。
+
+| 工位主动发起的请求 | 服务器如何处理 |
+| --- | --- |
+| `POST /v1/poll` | 从凭据识别工位，按工位和队列更新纸型、就绪状态和心跳时间。返回匹配的任务及领取凭证，暂无任务时返回 `204` |
+| `POST /v1/jobs/{id}/begin` | 核对领取凭证和有效期。确认成功后，工位把任务号作为 OHP 的 `request_id`，调用设备池 |
+| `POST /v1/jobs/{id}/receipt` | 保存实际队列、系统任务号和执行状态，供业务页面或 AI 按原任务号查询 |
+
+**服务器选工位，网关选实体机。** 心跳过期的工位退出派单。工位在线时，某台打印机仍可能缺纸。网关从池中选择已授权、就绪且纸宽和走纸长度分别匹配的打印机，30 × 20 和 20 × 30 是两种纸型。
+
+**增加同型号打印机**时，给新机器建立独立系统队列，在配置里登记唯一编号、纸型和所属池，更新工位程序的队列映射并重启。下次上报后，服务器就能列出新机器。换纸时也要更新登记，USB 连接状态无法说明装的是哪卷纸。
+
+**扩展到秤、相机或机器人**时，业务系统可以用 `station_id` 和 `target_id` 标识设备。首次登记或 `revision` 变化时，同步允许公开的位置、用途、能力和参数约束。日常心跳只需更新状态与时间。比如查找能称重的设备，可按 `weight_read_v2` 筛选，无需按品牌写查询逻辑。
+
+### LLM 如何通过 MCP 调用设备
+
+**接入共享队列时**，LLM 通过 AI 应用调用业务服务器提供的查询、提交和查结果工具。工位程序负责调用本机 OHP。**直接接入 OHP 时**，AI 应用自己启动网关，按下面的步骤调用。两种入口选一个，避免同一任务提交两遍。
+
+客户端[初始化](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)时先发 `initialize`，收到响应后发 `notifications/initialized`，再用 [`tools/list`](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 取得工具名、说明和输入格式。模型根据用户请求选择工具和参数，AI 应用核对授权并发送 `tools/call`。调用成功后，应用将 `result.structuredContent` 交给模型。
+
+**`tools/list` 回答“能做什么”，`discover_devices` 回答“有哪些设备能做”。** 增加同类设备时可以复用已有工具。
+
+例如用户说“打印一张 30 × 20 mm 的 OHP-TEST1 标签，告诉我是哪台打的”。下面使用[内置模拟](examples/registrations.json)的编号，按[快速上手](#快速上手)启动 `hardware-sim` 即可复现。
+
+| 步骤 | MCP 工具 | 模型依据什么做决定 |
+| --- | --- | --- |
+| 找设备 | `discover_devices` | 传 `{"device_type":"label_printer"}`，找到设备池 `shared-labels` 和通过 `via_pool` 关联的实体机 `sample-printer-01` |
+| 看参数 | `describe_device` | 查池的 `revision` 和各能力的 `effectiveInputSchema`，了解必填项、类型和范围。查实体机可得型号、位置和用途 |
+| 查状态 | `read_device_status` | 对实体机检查 `online`、`ready`、`valid_until` 和 `details.paper`。过期就重新读取 |
+| 发任务 | `label_print_v2` | 向**设备池**提交纸型、编码和新的 `request_id`，由网关选机 |
+| 查结果 | `get_device_job` | 用同一个 `request_id` 查询 `state`、实际设备 `actual_device_id` 和系统任务号 `result.spool_job` |
+
+下面是第 4 步的完整 MCP 请求。为便于阅读分行展示，实际通过 stdio 发送时压成一行。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "label_print_v2",
+    "arguments": {
+      "target_id": "shared-labels",
+      "revision": 1,
+      "request_id": "d34b3589-1293-44cf-a271-c2f15d7a2f00",
+      "params": {
+        "paper": {"width_mm": 30, "feed_mm": 20},
+        "codes": ["OHP-TEST1"]
+      }
+    }
+  }
+}
+```
+
+第 5 步调用 `get_device_job` 时，`arguments` 只需传 `{"request_id":"d34b3589-1293-44cf-a271-c2f15d7a2f00"}`。
+
+`id` 只关联一次 RPC 的请求和响应。`request_id` 跟踪整个任务。网关校验目标、修订号、权限和参数后，先把请求号和摘要写入 [SQLite](src/journal.rs)，再派发动作。超时后先查原任务，避免重复出签。
+
+在模拟中，上例返回 `simulation: true`、`actual_device_id: "sample-printer-01"` 和 `result.spool_job: "SIM-1"`，不会出纸。实机上，`submitted` 表示系统队列已受理。若 `result.physical_output` 仍为 `unknown`，模型应回答“01 号机已接单，尚未确认出纸”。
+
+**实机控制**需要工位配置中的 `permit` 授权和启动参数 `--enable-control`。客户端应同时核对发现结果中的 `simulation`、`control_enabled` 和本次会话的工具列表。更多示例见[调用约定](docs/protocol.md#调用约定)和[外设接入](docs/bench.md)。
+
+### 只读查询示例
 
 例如，读取样品间的温度。下面是 `tools/call` 的 `params`，可在内置模拟中使用。
 
@@ -75,7 +169,7 @@ A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. R
 
 ### 仍为离线示例
 
-物控板的定时补光、数字输入变化和数粒机任务目前只有功能定义与模拟实现。公共版通过本机配置登记设备，尚未实现跨网注册服务器。
+物控板的定时补光、数字输入变化和数粒机任务目前只有功能定义与模拟实现。
 
 [全部功能定义](capabilities) · [设备和池的登记样例](examples/registrations.json) · [20 个调用样例](examples/calls.json)
 
