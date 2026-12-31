@@ -1,4 +1,9 @@
-# v2.3.0 验证范围
+# v2.3.1 验证范围
+
+- Linux 工作区 43 项测试和桌面客户端 10 项测试通过。macOS 的 PL2303 启动数据和超时恢复用例使用伪终端，见 [PR #1](https://github.com/xuyuan-hub/open-hardware-protocol/pull/1)。发布包由 macOS 作业运行工作区测试后构建。
+- 桌面客户端按 Windows x64、macOS 通用版、Linux amd64 分发。发布前核对三个安装包与签名清单，使用 1.2.0 验证缓存损坏、启动失败回退，并在上线后验证自动升级和离线重启。
+
+## v2.3.0 验证范围
 
 在 Linux 上运行 `cargo test --workspace --release --locked`，覆盖共享发现库、网关状态、模拟设备和回环服务。通过 `pwsh -NoProfile -File crates/ohp-discovery/tests/windows-discovery.ps1` 模拟 Windows 的 WMI、注册表及在线 PnP 节点，检查同型号双机、换口、缺少标识、离线父设备和关联冲突。未在实体打印机上出纸。
 

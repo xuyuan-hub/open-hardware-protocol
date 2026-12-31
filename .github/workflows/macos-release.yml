@@ -1,0 +1,53 @@
+name: Publish the macOS gateway
+on:
+  push:
+    tags:
+      - v2.3.1
+
+permissions:
+  contents: read
+
+jobs:
+  gateway:
+    if: github.repository == 'xuyuan-hub/open-hardware-protocol'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test the macOS serial driver and build both gateway commands
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable test --locked --release --workspace
+          cargo +stable build --locked --release --bins
+      - name: Check the packaged executables
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          name="open-hardware-protocol-${version}-macos-arm64"
+          mkdir "$name"
+          git archive HEAD README.md LICENSE CHANGELOG.md capabilities docs examples native schemas | tar -xf - -C "$name"
+          for exe in open-hardware open-hardware-local; do
+            install -m 755 "target/release/$exe" "$name/$exe"
+            test "$("$name/$exe" --version)" = "open-hardware-protocol $version"
+          done
+          (cd "$name" && ./open-hardware --check && ./open-hardware --config examples/iot.json --check)
+          COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - name: Publish the release with its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "Open Hardware Protocol $GITHUB_REF_NAME" \
+            --notes-file .github/release-2.3.1.md \
+            open-hardware-protocol-*-macos-arm64.tar.gz SHA256SUMS

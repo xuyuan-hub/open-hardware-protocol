@@ -1,6 +1,6 @@
 # Open Hardware Protocol
 
-**[v2.3.0](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
+**[v2.3.1](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
 Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
@@ -27,7 +27,7 @@ OHP v2.3.0 将本机发现和硬件识别集中到 [ohp-discovery](crates/ohp-di
 
 网关可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
 
-[Scientex OHP 桌面客户端](desktop/README.md)使用同一套发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
+[Scientex OHP 桌面客户端](desktop/README.md) 1.2.1 使用 OHP 2.3.1 的发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
 
 ```mermaid
 sequenceDiagram
@@ -179,12 +179,12 @@ sequenceDiagram
 
 ## 快速上手
 
-需要硬件标识时请按下方说明从新版源码构建。**旧版预编译包**适用于 Apple 芯片的 Mac，从 [v2.1.0 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
+macOS PL2303 电子秤修复随独立网关发布。桌面客户端的自动更新只更新客户端和内置的发现库。Apple 芯片的 Mac 可以从 [v2.3.1 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.3.1) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-tar -xzf open-hardware-protocol-2.1.0-macos-arm64.tar.gz
-cd open-hardware-protocol-2.1.0-macos-arm64
+tar -xzf open-hardware-protocol-2.3.1-macos-arm64.tar.gz
+cd open-hardware-protocol-2.3.1-macos-arm64
 ./open-hardware --check
 ./open-hardware --demo
 ./open-hardware --config examples/iot.json --check
@@ -193,7 +193,7 @@ cd open-hardware-protocol-2.1.0-macos-arm64
 **从源码安装**，需要当前稳定版 Rust、Cargo 和本机 C 编译工具链。网关、协议校验、任务记录、二维码排版和驱动调度均由 Rust 实现。运行核心程序无需 Python。Windows GDI 打印和 Linux、Windows 相机用到可选的 Python 辅助程序。macOS 相机另用 Swift，具体见[外设接入](docs/bench.md)。
 
 ```sh
-git clone https://github.com/xuyuan-hub/open-hardware-protocol.git
+git clone --branch v2.3.1 https://github.com/xuyuan-hub/open-hardware-protocol.git
 cd open-hardware-protocol
 cargo run --locked -- --check
 cargo run --locked -- --demo
