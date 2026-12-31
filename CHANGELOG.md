@@ -1,5 +1,10 @@
 # 版本记录
 
+## v2.3.3 和 Scientex OHP 桌面客户端 1.3.1
+
+- 合并 [PR #2](https://github.com/xuyuan-hub/open-hardware-protocol/pull/2)。macOS 读取 USB 接口类型，能够发现没有出厂序列号的 PL2303 转接器。系统尚未提供串口时，可查看 USB 型号代码。
+- 本机工具显示 `local_serial`。Mac 用户也可以在浏览器直接打开 `http://127.0.0.1:18764/` 检查串口。同型号的多根转接线分别列出。
+
 ## v2.3.2 和 Scientex OHP 桌面客户端 1.3.0
 
 - USB 串口不再因缺少可验证的序列号被忽略。此类端口仅供本机选择，不参与跨电脑匹配。

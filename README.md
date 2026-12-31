@@ -1,6 +1,6 @@
 # Open Hardware Protocol
 
-**[v2.3.2](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
+**[v2.3.3](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
 Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
@@ -27,7 +27,7 @@ OHP v2.3.0 将本机发现和硬件识别集中到 [ohp-discovery](crates/ohp-di
 
 网关可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
 
-[Scientex OHP 桌面客户端](desktop/README.md) 1.3.0 使用 OHP 2.3.2 的发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
+[Scientex OHP 桌面客户端](desktop/README.md) 1.3.1 使用 OHP 2.3.3 的发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
 
 ```mermaid
 sequenceDiagram
@@ -179,7 +179,7 @@ sequenceDiagram
 
 ## 快速上手
 
-[Mac 客户端 1.3.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/desktop-v1.3.0) 随附两个命令，支持 Apple 芯片和 Intel。下载解压后打开应用。已使用独立网关的用户请[更换一次启动路径](desktop/README.md#mac-现有工位只需更换一次路径)，之后网关就会随客户端自动更新。预编译包未经 Apple 公证。
+[Mac 客户端 1.3.1](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/desktop-v1.3.1) 随附两个命令，支持 Apple 芯片和 Intel。下载解压后打开应用。已使用独立网关的用户请[更换一次启动路径](desktop/README.md#mac-现有工位只需更换一次路径)，之后网关就会随客户端自动更新。预编译包未经 Apple 公证。
 
 ```sh
 "$HOME/.scientex-hardware/ohp/bin/open-hardware" --check
@@ -189,7 +189,7 @@ sequenceDiagram
 **从源码安装**，需要当前稳定版 Rust、Cargo 和本机 C 编译工具链。网关、协议校验、任务记录、二维码排版和驱动调度均由 Rust 实现。运行核心程序无需 Python。Windows GDI 打印和 Linux、Windows 相机用到可选的 Python 辅助程序。macOS 相机另用 Swift，具体见[外设接入](docs/bench.md)。
 
 ```sh
-git clone --branch v2.3.2 https://github.com/xuyuan-hub/open-hardware-protocol.git
+git clone --branch v2.3.3 https://github.com/xuyuan-hub/open-hardware-protocol.git
 cd open-hardware-protocol
 cargo run --locked -- --check
 cargo run --locked -- --demo
