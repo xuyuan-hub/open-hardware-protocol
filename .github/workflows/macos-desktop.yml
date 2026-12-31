@@ -1,7 +1,7 @@
 name: Mac client with the OHP gateway
 on:
   push:
-    branches: ['release/desktop-v1.4.0']
+    branches: ['release/desktop-v1.4.1']
 permissions:
   contents: read
 
@@ -37,14 +37,21 @@ jobs:
   windows-discovery:
     if: github.repository == 'xuyuan-hub/open-hardware-protocol'
     runs-on: windows-2022
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Check USB serial enumeration on Windows
         shell: powershell
-        run: ./.github/test-windows-discovery.ps1
+        run: |
+          ./crates/ohp-discovery/tests/windows-discovery.ps1
+          ./.github/test-windows-discovery.ps1
+      - name: Test the native Windows desktop and discovery library
+        run: |
+          cargo +stable test --locked -p ohp-discovery --features serial-ports
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +stable test --locked --manifest-path desktop/Cargo.toml
   package:
     runs-on: macos-26
     needs: [build, windows-discovery]
@@ -79,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create desktop-v1.4.0 --target "$GITHUB_SHA" --latest=false \
-            --title "Scientex OHP 1.4.0 · macOS" \
-            --notes-file .github/desktop-1.4.0.md \
+          gh release create desktop-v1.4.1 --target "$GITHUB_SHA" --latest=false \
+            --title "Scientex OHP 1.4.1 · macOS" \
+            --notes-file .github/desktop-1.4.1.md \
             dist/Scientex-OHP-macOS.zip dist/SHA256SUMS

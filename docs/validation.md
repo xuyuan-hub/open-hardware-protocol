@@ -1,4 +1,19 @@
-# v2.3.1 验证范围
+# 兼容性与可靠性检查
+
+## v2.3.5
+
+| 范围 | 检查方法 | 需要实机确认 |
+| --- | --- | --- |
+| MCP 消息 | [四个会话版本](../tests/compatibility.rs)、批量消息、坏行后继续通信、非法编号不执行 | 各宿主的进程启动与权限 |
+| 设备与参数 | [全部能力和示例配置](../tests/protocol.rs)、三个系统上的 USB 发现、无序列号时手动登记、重复标识拒绝自动选择 | 串口驱动、独占权限、插拔和实物核对 |
+| 执行与恢复 | 并发重试、历史回执、同号异参、失联时停止重发、离线升级和失败回退 | 设备端完成或出纸凭据 |
+| 现场接口 | [模拟串口](../tests/serial_stdio.rs)、[回环对端](../tests/loopback.rs)、[物联网设备](../tests/iot.rs) | 固件、单位、校准、相机权限和现场安全条件 |
+
+在仓库根目录运行 `cargo test --release --locked --workspace`，然后运行 `cargo test --release --locked --manifest-path desktop/Cargo.toml`。在 Windows PowerShell 运行 `./crates/ohp-discovery/tests/windows-discovery.ps1` 及 `./.github/test-windows-discovery.ps1`，覆盖打印服务不可用时的 COM 口发现。发布流程单独在 Intel 和 Apple 芯片的 Mac 上构建并检查网关。
+
+设备分三步核对。操作系统必须能列出连接，设备目录必须登记并授权相应功能，现场验收必须有真实结果。USB 转串口在线只说明转接器连接。带有相同厂商、型号和接口信息的无序列号设备无法自动区分。无法唯一识别时由使用者核实，不能将其他设备的任务自动转交给它。
+
+## v2.3.1 验证范围
 
 - Linux 工作区 43 项测试和桌面客户端 10 项测试通过。macOS 的 PL2303 启动数据和超时恢复用例使用伪终端，见 [PR #1](https://github.com/xuyuan-hub/open-hardware-protocol/pull/1)。发布包由 macOS 作业运行工作区测试后构建。
 - 桌面客户端按 Windows x64、macOS 通用版、Linux amd64 分发。发布前核对三个安装包与签名清单，使用 1.2.0 验证缓存损坏、启动失败回退，并在上线后验证自动升级和离线重启。

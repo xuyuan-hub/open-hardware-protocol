@@ -1,10 +1,22 @@
 # Open Hardware Protocol 2.0
 
-**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.4`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
+**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.5`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
 本协议定义设备对调用方提供什么信息、参数如何校验、动作如何追踪。参考网关使用 [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 暴露这些能力。设备端保留自己的通信协议。
 
 [架构图](../README.md#架构图)展示了 MCP、工位网关与各类设备的关系。发行版 2.1.0 增加了两种能力，沿用 `open-hardware-protocol/2.0` 的外层消息格式。每项能力单独声明版本。
+
+## 版本兼容
+
+OHP 消息格式、各项能力的版本、MCP 会话版本和软件发行版分别管理。应用通过 `initialize` 确认会话版本，读取 `tools/list` 和设备描述后再决定能否调用。发现设备不代表它支持某项操作。遇到缺失的工具、未授权的动作或不匹配的修订号时，重新读取目录，不能绕过条件执行。
+
+| MCP 会话 | 目录与响应 |
+| --- | --- |
+| 2024-11-05 | 输入模式和文本结果，成功时文本为 JSON |
+| 2025-03-26 | 另提供工具注解，初始化后可接收批量请求 |
+| 2025-06-18、2025-11-25 | 支持标题、能力输出模式和结构化结果，同时提供文本。每条消息只含一个请求或通知 |
+
+版本差异见 [2025-03-26 变更](https://modelcontextprotocol.io/specification/2025-03-26/changelog) 和 [2025-06-18 变更](https://modelcontextprotocol.io/specification/2025-06-18/changelog)。请求 ID 只接受字符串和整数。每行 UTF-8 消息上限为 64 MiB，含换行。损坏或超长的行会单独报错。连接中断后，用原任务编号查询结果。
 
 ## 登记与标识
 
@@ -96,6 +108,8 @@ USB v1 的格式为 `ohp:usb:v1:` 加 64 位小写十六进制 SHA-256 摘要。
 `queued` 表示网关已记录。工位领取动作时返回 `running`，随后用原请求号查询。打印队列或控制器受理后可进入 `submitted`。ROS 任务等待动作结果期间保持 `running`。终态包括成功 `completed`、明确失败 `failed`、确认取消 `cancelled`。驱动可能只提供受理级证据。尚未选出执行设备时 `actual_device_id` 可以为 null。对于共享标签，系统队列完成与物理出纸分开记录。
 
 ### 结果不确定时
+
+任务 UUID 不区分十六进制字母的大小写。新任务使用小写，历史回执沿用原记录的写法。若旧库中已有两种写法的独立记录，网关返回 `REQUEST_CONFLICT`，请先核对历史任务，避免重复执行。
 
 本地 SQLite 文件与工位配置同目录、同名，扩展名为 `.ohp2.sqlite3`。同一工位的调用应共用同一个记录库。模拟模式只在单个进程内保留任务。不要让多个控制系统同时管理同一设备。
 

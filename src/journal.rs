@@ -15,9 +15,24 @@ impl Journal {
         c.busy_timeout(Duration::from_secs(5))?;
         c.execute_batch("PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, target TEXT NOT NULL, digest BLOB NOT NULL, receipt TEXT NOT NULL, held INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS jobs_by_uuid ON jobs(id COLLATE NOCASE);
             CREATE UNIQUE INDEX IF NOT EXISTS one_claim ON jobs(target) WHERE held=1;
             CREATE TABLE IF NOT EXISTS counters(target TEXT PRIMARY KEY, n INTEGER NOT NULL);")?;
         Ok(Self(Mutex::new(c)))
+    }
+    /// New UUIDs always have the same spelling, even for simultaneous callers.
+    /// Preserve pre-existing spelling because it was included in the request digest.
+    pub fn request_key(&self, id: &str) -> Result<String> {
+        let db = self.0.lock().unwrap();
+        let mut stmt = db.prepare("SELECT id FROM jobs WHERE id=?1 COLLATE NOCASE LIMIT 2")?;
+        let mut keys = stmt.query([id])?;
+        let Some(row) = keys.next()? else {
+            return Ok(id.to_ascii_lowercase());
+        };
+        let key = row.get(0)?;
+        // Never choose between two receipts from an older installation.
+        ensure!(keys.next()?.is_none(), "REQUEST_CONFLICT");
+        Ok(key)
     }
     pub fn get(&self, id: &str) -> Result<Value> {
         let row: String = self
@@ -87,6 +102,50 @@ impl Journal {
         ensure!(changed == 1, "NOT_HELD");
         Ok(())
     }
+}
+
+#[test]
+fn legacy_uppercase_receipt_is_found_after_restart_and_ambiguity_is_reported() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("simulated.sqlite3");
+    let mut args =
+        json!({"request_id":"d34b3589-1293-44cf-a271-c2f15d7a2f00","target_id":"shared-labels"});
+    let key = args["request_id"].as_str().unwrap().to_owned();
+    let upper = key.to_ascii_uppercase();
+    args["request_id"] = upper.clone().into();
+    let digest = Sha256::digest(serde_json::to_vec(&("label_print_v2", &args)).unwrap()).to_vec();
+    let old = json!({"request_id":upper,"state":"submitted","evidence":"previous_install"});
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE jobs(id TEXT PRIMARY KEY,target TEXT,digest BLOB,receipt TEXT,held INTEGER)",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO jobs VALUES (?1,'shared-labels',?2,?3,0)",
+        rusqlite::params![upper, digest, old.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let journal = Journal::open(Some(&path)).unwrap();
+    let resolved = journal.request_key(&key).unwrap();
+    assert_eq!(resolved, upper);
+    assert_eq!(
+        journal
+            .claim(&resolved, "label_print_v2", &args, &json!({}))
+            .unwrap(),
+        Some(old)
+    );
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute(
+        "INSERT INTO jobs SELECT ?1,target,digest,receipt,held FROM jobs",
+        [&key],
+    )
+    .unwrap();
+    assert_eq!(
+        journal.request_key(&key).unwrap_err().to_string(),
+        "REQUEST_CONFLICT"
+    );
 }
 impl Journal {
     pub fn sim_cancel(&self, id: &str, out: &Value) -> Result<()> {

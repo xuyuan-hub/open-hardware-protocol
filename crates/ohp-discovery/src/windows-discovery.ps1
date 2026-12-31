@@ -61,8 +61,12 @@ function Get-PrinterIdentity($q) {
   return $found
 }
 
+# A stopped print spooler must not hide independent PnP devices.
+$printerError=$null
+try { $queues=@(Get-CimInstance Win32_Printer) }
+catch { $printerError=$_; $queues=@() }
 $devices=@(
-  foreach ($q in Get-CimInstance Win32_Printer) {
+  foreach ($q in $queues) {
     if ($q.PortName -notmatch '^(USB[0-9]+$|IP_|WSD-)') {continue}
     $id=Get-PrinterIdentity $q
     @{id=$id;model=$q.DriverName;queue=$q.Name;port=$q.PortName;kind='label_printer';ready=(!$q.WorkOffline -and $q.PrinterStatus -notin 6,7)}
@@ -78,10 +82,12 @@ $devices=@(
       $port=(Get-ItemProperty -LiteralPath $key -Name PortName -ErrorAction SilentlyContinue).PortName
     }
     if ($id -or $port -match '^COM[0-9]+$') {
+      if ($port -is [string]) { $port=$port.ToUpperInvariant() }
       $kind=if ($d.Class -eq 'Camera') {'camera'} else {'serial'}
       $model=$d.FriendlyName -replace '\s*\(COM[0-9]+\)$',''
       @{id=$id;model=$model;queue='';port=$port;kind=$kind;ready=($d.Status -eq 'OK')}
     }
   }
 )
+if ($printerError -and !$devices.Count) { throw $printerError }
 ConvertTo-Json -InputObject $devices -Compress

@@ -6,11 +6,11 @@ function Get-PnpDevice {
         [pscustomobject]@{Class='Ports'; InstanceId="USB\VID_067B&PID_2303\PORT$n"; Status='OK'; FriendlyName="USB Serial (COM$n)"}
     }
 }
-function Get-CimInstance {}
+function Get-CimInstance { throw 'Simulated print service unavailable' }
 function Get-PnpDeviceProperty { @{Data=0} }
 function Get-ItemProperty {
     param($LiteralPath,$Name)
-    if ($LiteralPath -match 'PORT([45])\\Device Parameters$') { @{PortName="COM"+$Matches[1]} }
+    if ($LiteralPath -match 'PORT([45])\\Device Parameters$') { @{PortName="com"+$Matches[1]} }
 }
 $items = (& "$PSScriptRoot\..\crates\ohp-discovery\src\windows-discovery.ps1") | ConvertFrom-Json
 if ($items.Count -ne 2 -or (($items.port | Sort-Object) -join ',') -ne 'COM4,COM5') {

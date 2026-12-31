@@ -38,7 +38,7 @@ impl Gateway {
         }))
     }
     pub fn release_held(&self, id: &str) -> Result<()> {
-        self.log.release(id)
+        self.log.release(&self.log.request_key(id)?)
     }
     fn status(&self, id: &str) -> Result<Value> {
         let c = &self.catalog;
@@ -118,6 +118,14 @@ impl Gateway {
     pub fn call(self: &Arc<Self>, name: &str, args: &Value) -> Result<Value> {
         let c = &self.catalog;
         c.validate_call(name, args)?;
+        let mut input = std::borrow::Cow::Borrowed(args);
+        if let Some(raw) = args["request_id"].as_str() {
+            let key = self.log.request_key(raw)?;
+            if raw != key {
+                input.to_mut()["request_id"] = key.into();
+            }
+        }
+        let args = input.as_ref();
         match name {
             "discover_devices" => return Ok(c.discover(args)),
             "describe_device" => return Ok(c.describe(&text(args, "target_id")?)?.clone()),

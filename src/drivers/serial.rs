@@ -34,6 +34,7 @@ pub fn port(d: &Value) -> Result<String> {
             Regex::new("(?i)^COM[1-9][0-9]*$")?.is_match(&name),
             "INVALID_PORT"
         );
+        Ok(name.to_ascii_uppercase())
     } else {
         ensure!(
             Regex::new(r"^/dev/(cu\.[^/]+|tty[^/]+|serial/by-(id|path)/[^/]+|pts/[0-9]+)$")?
@@ -49,8 +50,8 @@ pub fn port(d: &Value) -> Result<String> {
                 "INVALID_PORT"
             );
         }
+        Ok(name)
     }
-    Ok(name)
 }
 
 #[cfg(target_os = "macos")]
