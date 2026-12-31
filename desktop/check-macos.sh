@@ -6,7 +6,7 @@ unzip -q "$1" -d "$RUNNER_TEMP/mac-app"
 exe="$RUNNER_TEMP/mac-app/Scientex OHP.app/Contents/MacOS/scientex-ohp"
 export HOME="$RUNNER_TEMP/mac-home" https_proxy=http://127.0.0.1:1
 mkdir -p "$HOME"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 codesign --verify --all-architectures "$exe"
 "$exe" --version
 "$exe" --background &
