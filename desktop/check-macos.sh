@@ -7,8 +7,11 @@ exe="$RUNNER_TEMP/mac-app/Scientex OHP.app/Contents/MacOS/scientex-ohp"
 export HOME="$RUNNER_TEMP/mac-home" https_proxy=http://127.0.0.1:1
 mkdir -p "$HOME"
 lipo "$exe" -verify_arch arm64 x86_64
-codesign --verify --all-architectures "$exe"
+codesign --verify --strict --all-architectures "$RUNNER_TEMP/mac-app/Scientex OHP.app"
 "$exe" --version
+# An existing launcher runs the verified executable from its per-user cache.
+install -m 700 "$exe" "$RUNNER_TEMP/standalone-app"
+"$RUNNER_TEMP/standalone-app" --version
 "$exe" --background &
 pid=$!
 trap 'kill "$pid" || true' EXIT
