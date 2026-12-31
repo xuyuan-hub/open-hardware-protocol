@@ -1,5 +1,10 @@
 # 版本记录
 
+## v2.2.0
+
+- 在设备状态中增加可选的 [硬件标识](docs/protocol.md#跨工位硬件标识)。标签机和 USB 串口设备可在更换电脑后保留同一标识。原始序列号留在本机。
+- 沿用 `open-hardware-protocol/2.0`、原有设备配置和动作格式。旧网关和无法确认设备身份的驱动可以省略该字段。
+
 ## v2.1.0
 
 - 增加 [HTTP JSON、MQTT JSON、Modbus TCP 和 Modbus RTU](docs/iot.md) 四种接入方式。`telemetry_read_v2` 统一读取测点，`property_set_v2` 支持授权的 JSON 属性写入。Modbus 只读。

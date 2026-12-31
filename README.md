@@ -1,6 +1,6 @@
 # Open Hardware Protocol
 
-**[v2.1.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
+**[v2.2.0](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
 Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
@@ -23,7 +23,9 @@ A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. R
 
 **工位主动上报，业务服务器根据心跳维护设备列表。** 以共享标签打印为例，工位通过 HTTPS 或 SSH 隧道里的 HTTP 轮询服务器，服务器在响应中返回任务。工位无需开放入站端口。
 
-公共版 OHP v2.1.0 提供本机网关和驱动。下图中的工位程序、跨工位注册和共享队列属于业务系统，需要接入方提供。
+OHP v2.2.0 可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
+
+公共版 OHP 提供本机网关和驱动。下图中的工位程序、跨工位注册和共享队列属于业务系统，需要接入方提供。
 
 ```mermaid
 sequenceDiagram
@@ -175,7 +177,7 @@ sequenceDiagram
 
 ## 快速上手
 
-**在 Apple 芯片的 Mac 上**，从 [v2.1.0 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
+需要硬件标识时请按下方说明从新版源码构建。**旧版预编译包**适用于 Apple 芯片的 Mac，从 [v2.1.0 发布页](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/v2.1.0) 下载 macOS arm64 压缩包和校验文件。在下载目录校验并解压后即可运行离线演示。预编译文件未经 Apple 公证，遇到系统拦截时可从下方源码构建。
 
 ```sh
 shasum -a 256 -c SHA256SUMS

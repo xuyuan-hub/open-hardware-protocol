@@ -3,6 +3,7 @@
 pub mod catalog;
 mod drivers;
 mod gateway;
+pub mod identity;
 mod journal;
 pub mod local;
 pub mod mcp;

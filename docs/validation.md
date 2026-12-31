@@ -1,4 +1,8 @@
-# v2.1.0 验证范围
+# v2.2.0 验证范围
+
+在 Linux 上用 Rust 1.100.0 离线构建并运行 `cargo test --release --locked`，37 项通过。另用 `python3 -m unittest discover -s tests -p 'test_usb_identity.py'` 核对 CUPS、Windows 设备实例与 Rust 的相同测试向量、重复序列号和无效标识。使用模拟设备数据，未连接实体打印机。macOS 与 Windows 的 USB 驱动仍需现场验证。
+
+## v2.1.0 验证记录
 
 本版使用 macOS arm64 与 Rust 1.96.1 构建。通过 36 项 Rust 测试。测试覆盖离线模拟、系统虚拟串口与本机回环对端。没有向真实打印队列提交作业，没有打开真实摄像头，也没有驱动机器人运动。
 

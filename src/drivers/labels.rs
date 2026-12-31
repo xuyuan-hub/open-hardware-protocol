@@ -26,7 +26,8 @@ fn queue(d: &Value) -> Result<String> {
     );
     Ok(q)
 }
-fn usb(serial: &str) -> Result<bool> {
+fn usb(serial: &str) -> Result<Option<String>> {
+    let mut matches = Vec::new();
     ensure!(!serial.is_empty(), "INVALID_SERIAL");
     if cfg!(target_os = "macos") {
         let bytes = run(
@@ -36,11 +37,22 @@ fn usb(serial: &str) -> Result<bool> {
         )?;
         let plist = plist::Value::from_reader_xml(bytes.as_slice())?;
         let mut stack: Vec<_> = plist.as_array().into_iter().flatten().collect();
-        let mut count = 0;
+        let mut seen = std::collections::HashSet::new();
         while let Some(node) = stack.pop() {
             if let Some(m) = node.as_dictionary() {
-                if m.get("USB Serial Number").and_then(|s| s.as_string()) == Some(serial) {
-                    count += 1;
+                if let Some(entry) = m
+                    .get("IORegistryEntryID")
+                    .and_then(|v| v.as_unsigned_integer())
+                    && !seen.insert(entry)
+                {
+                    continue;
+                }
+                if m.get("USB Serial Number")
+                    .and_then(|s| s.as_string())
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case(serial.trim()))
+                {
+                    let id = |k: &str| m.get(k)?.as_unsigned_integer()?.try_into().ok();
+                    matches.push(id("idVendor").zip(id("idProduct")));
                 }
                 stack.extend(
                     m.get("IORegistryEntryChildren")
@@ -50,20 +62,33 @@ fn usb(serial: &str) -> Result<bool> {
                 );
             }
         }
-        return Ok(count == 1);
+    } else {
+        for d in std::fs::read_dir("/sys/bus/usb/devices")?.flatten() {
+            let read = |name: &str| std::fs::read_to_string(d.path().join(name)).ok();
+            if read("serial").is_some_and(|s| s.trim().eq_ignore_ascii_case(serial.trim())) {
+                let id = |k: &str| u16::from_str_radix(read(k)?.trim(), 16).ok();
+                matches.push(id("idVendor").zip(id("idProduct")));
+            }
+        }
     }
-    let count = std::fs::read_dir("/sys/bus/usb/devices")?
-        .flatten()
-        .filter_map(|d| std::fs::read_to_string(d.path().join("serial")).ok())
-        .filter(|s| s.trim() == serial)
-        .count();
-    Ok(count == 1)
+    ensure!(matches.len() == 1, "USB_UNAVAILABLE");
+    Ok(matches[0].and_then(|(vid, pid)| crate::identity::usb(vid, pid, serial)))
 }
 pub fn probe(d: &Value) -> Result<Value> {
     let q = binding(d, "queue_env")?;
     if d["driver"] == "windows_label" {
         run(&mut python(WIN), format!("{d}\n").as_bytes(), WAIT)?;
-        return Ok(json!({"evidence":"windows_queue"}));
+        let mut details = json!({"evidence":"windows_queue"});
+        // A legacy or network queue may not expose a physical USB parent.
+        if let Ok(bytes) = run(
+            &mut python(include_str!("../../native/usb_identity.py")),
+            q.as_bytes(),
+            WAIT,
+        ) && let Ok(id) = serde_json::from_slice::<String>(&bytes)
+        {
+            details["hardware_id"] = json!(id);
+        }
+        return Ok(details);
     }
     let bytes = run(
         Command::new("/usr/bin/lpoptions").args(["-p", &queue(d)?]),
@@ -103,8 +128,12 @@ pub fn probe(d: &Value) -> Result<Value> {
             .map(|(_, v)| v)
             .collect();
         if !serials.is_empty() {
-            ensure!(serials.len() == 1 && usb(&serials[0])?, "USB_UNAVAILABLE");
-            return Ok(json!({"evidence":"usb_serial"}));
+            ensure!(serials.len() == 1, "USB_UNAVAILABLE");
+            let mut details = json!({"evidence":"usb_serial"});
+            if let Some(id) = usb(&serials[0])? {
+                details["hardware_id"] = json!(id);
+            }
+            return Ok(details);
         }
     }
     ensure!(!q.is_empty(), "INVALID_QUEUE");

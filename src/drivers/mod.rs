@@ -54,9 +54,11 @@ pub fn probe(c: &crate::catalog::Catalog, d: &Value) -> Result<Value> {
             let p = serial::port(d)?;
             let found = crate::local::serial_ports()?.contains(&p)
                 || (!cfg!(windows) && std::path::Path::new(&p).exists());
-            Ok(
-                json!({"port_present":found,"reason":if found{"FRAME_NOT_VERIFIED"}else{"PORT_NOT_FOUND"}}),
-            )
+            let mut details = json!({"port_present":found,"reason":if found{"FRAME_NOT_VERIFIED"}else{"PORT_NOT_FOUND"}});
+            if found && let Some(id) = crate::identity::port(&p) {
+                details["hardware_id"] = json!(id);
+            }
+            Ok(details)
         }
         "uvc" => camera::probe(d),
         "octoprint" | "moonraker" => basic::http(d, None),
