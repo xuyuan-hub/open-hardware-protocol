@@ -1,0 +1,49 @@
+# Scientex OHP 桌面客户端
+
+[设备管理](https://tslab.sjtu.edu.cn/inventory/lab?tab=devices)中的「安装 OHP」提供 Windows x64、macOS 通用版（Apple 芯片和 Intel）、Debian / Ubuntu amd64 安装包。先安装设备的系统驱动，再打开 Scientex OHP。客户端直接使用 [OHP 设备发现库](../crates/ohp-discovery)，无需另外安装 MCP 网关或 Python。
+
+1. 在网页上点击「发现本机设备」。选择设备后，客户端才向服务器发起接入申请。新标签机需核对纸张尺寸，已有打印机换电脑时由管理员核对原编号。等待确认期间保持客户端运行。
+2. 只登记原设备标识时，选择「只登记硬件标识，保留当前连接」。未登记标识、无法自动识别的队列可由管理员在原设备详情中用一次性连接码手动接入。
+3. 应用启动时打开默认浏览器。传入 `--background` 可只启动后台服务，`--version` 显示客户端和设备发现库的版本。Windows 升级安装会保留运行中的旧进程，网页上可核对实际响应的版本。若仍显示旧版，请等队列清空后重启电脑，再从开始菜单打开应用。
+
+Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 WinRT PDF 和 GDI 打印。macOS 和 Linux 使用 CUPS。USB 端口只帮助用户区分同型号设备，身份来自[硬件标识](../docs/protocol.md#跨工位硬件标识)。缺少标识、关联冲突或重复时，不按型号或端口猜测。相机和串口设备仅登记并报告在线状态。
+
+## 网页接口
+
+客户端只监听 `127.0.0.1:18764`。网页不传登录凭据。来自 `https://scientex.cn` 的请求使用 POST 和请求头 `X-Scientex-OHP: 1`，请求体为空。校园站 `https://tslab.sjtu.edu.cn` 由用户点击打开本机 `GET /` 窗口，双方检查来源和窗口，通过 [bridge.html](src/bridge.html) 完成一次请求。
+
+| 接口 | 用途和响应 |
+| --- | --- |
+| `POST /v1/discover` | 返回可唯一识别的设备。可选的 `manualUsb` 是需手动连接的 USB 队列数量。 |
+| `POST /v1/printers` | 返回需要手动配对的打印队列。 |
+| `POST /v1/connect/{token}` | 重新核对选中设备。自动接入返回 `ticket`，浏览器登录后提交申请。手动配对须加 `X-OHP-Pair` 一次性码，成功返回 `{"paired":true}`。 |
+
+列表包含客户端版本 `version`、发现库版本 `ohpVersion` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
+
+## 接入和打印
+
+[客户端](src/relay.rs)使用系统 curl 向校园站的 `/inventory/api/v1/hardware/v2/` 发起 HTTPS 请求。每个设备使用独立工位凭据。`register` 提交所选设备，`poll` 报告实际连接，`receipt` 返回打印结果。服务器负责申请人身份、管理员审批、设备编号和派单。十分钟内未确认的申请会失效，授权前不能领任务。
+
+登记保存在当前用户的 `.scientex-hardware/ohp` 或 Windows 的 `%LOCALAPPDATA%\Scientex\OHP`。请勿复制该目录。重启客户端后自动恢复已确认的连接。提交打印前重新检查设备、纸型和文件摘要，重连时优先补送待确认的回执。遇到未知结果请先检查系统队列和实际出纸。
+
+## 独立构建
+
+在 OHP 仓库的 `desktop/` 执行以下命令。桌面端有自己的 Cargo.lock 和发布配置，通过相对路径使用同一仓库的发现库。使用 Rust 1.90 及相应的目标工具链。
+
+```sh
+cargo test --locked
+cargo build --release --locked
+```
+
+在具备四个目标及链接器、NSIS、zip、dpkg-deb 的打包机上执行以下命令。PowerShell 用例使用模拟设备。路径映射可避免把本机仓库和 Cargo 缓存的绝对路径写入程序。
+
+```sh
+pwsh -NoProfile -File ../crates/ohp-discovery/tests/windows-discovery.ps1
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$(realpath ..)=/ohp --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+cargo build --release --locked --target x86_64-unknown-linux-gnu \
+  --target x86_64-pc-windows-gnu --target x86_64-apple-darwin --target aarch64-apple-darwin
+mkdir -p dist
+bash package.sh dist
+```
+
+打包生成 `Scientex-OHP-Setup-x64.exe`、`Scientex-OHP-macOS.zip` 和 `scientex-ohp-amd64.deb`。macOS 使用 [mac-fat.rs](mac-fat.rs) 合并两个架构。可在 macOS 签名机上设置 `MAC_SIGN_IDENTITY`。脚本不会自动办理公证或 Windows 发行商签名。分发前分别检查程序架构、安装权限和浏览器接入。独立工位还可使用[命令行连接程序](legacy/README.md)。

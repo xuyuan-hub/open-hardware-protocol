@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scientex OHP</title>
+<style nonce="NONCE">
+body{font:15px system-ui;margin:2rem;color:#18314b}strong{color:#0067bc}
+</style>
+<strong>Scientex OHP</strong>
+<p>正在连接本机设备，请稍候…</p>
+<script nonce="NONCE">
+const campus = "https://tslab.sjtu.edu.cn"
+async function receive(event) {
+  if (!window.opener || event.source !== window.opener || event.origin !== campus) return
+  const path = event.data?.path
+  if (typeof path !== "string" || !/^(discover|printers|connect\/[A-Za-z0-9_-]{32})$/.test(path)) return
+  const code = event.data?.code
+  const headers = {"X-Scientex-OHP": "1"}
+  if (code !== undefined) {
+    if (!/^connect\//.test(path) || typeof code !== "string" || !/^[A-F0-9]{16}$/.test(code)) return
+    headers["X-OHP-Pair"] = code
+  }
+  window.removeEventListener("message", receive)
+  try {
+    const response = await fetch("/v1/" + path, {
+      method: "POST", headers, credentials: "omit", redirect: "error"
+    })
+    const data = await response.json()
+    window.opener.postMessage({ok: response.ok, data}, campus)
+  } catch {
+    window.opener?.postMessage({ok: false}, campus)
+  }
+}
+if (window.opener) {
+  window.addEventListener("message", receive)
+  window.opener.postMessage({ready: true}, campus)
+} else {
+  document.querySelector("p").textContent = "请在 Scientex 的设备管理中点击「发现本机设备」。"
+}
+</script>
+</html>

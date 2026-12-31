@@ -6,7 +6,7 @@ Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设�
 
 A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. Runs offline by default.
 
-[快速上手](#快速上手) · [服务器发现设备](#业务服务器如何发现硬件) · [LLM 调用](#llm-如何通过-mcp-调用设备) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+[快速上手](#快速上手) · [Scientex 桌面客户端](desktop/README.md) · [服务器发现设备](#业务服务器如何发现硬件) · [LLM 调用](#llm-如何通过-mcp-调用设备) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
 
 ## 架构图
 
@@ -27,7 +27,7 @@ OHP v2.3.0 将本机发现和硬件识别集中到 [ohp-discovery](crates/ohp-di
 
 网关可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
 
-公共版 OHP 提供本机网关和驱动。下图中的工位程序、跨工位注册和共享队列属于业务系统，需要接入方提供。
+[Scientex OHP 桌面客户端](desktop/README.md)使用同一套发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
 
 ```mermaid
 sequenceDiagram

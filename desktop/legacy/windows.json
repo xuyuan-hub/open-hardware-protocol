@@ -1,0 +1,40 @@
+{
+  "protocol": "open-hardware-protocol/2.0",
+  "devices": [
+    {
+      "target_id": "office-labels",
+      "driver": "label_pool",
+      "revision": 1,
+      "title": "个人电脑标签打印",
+      "location": {
+        "label": "个人电脑"
+      },
+      "permit": [
+        "print"
+      ],
+      "max_labels": 100
+    },
+    {
+      "target_id": "office-printer-2",
+      "title": "02 号标签机",
+      "driver": "windows_label",
+      "station_id": "office-pc",
+      "revision": 1,
+      "manufacturer": null,
+      "model": null,
+      "location": {
+        "label": "个人电脑"
+      },
+      "permit": [
+        "print"
+      ],
+      "printer_number": 2,
+      "via_pool": "office-labels",
+      "queue_env": "OHP_OFFICE_QUEUE",
+      "paper": {
+        "width_mm": 30,
+        "feed_mm": 20
+      }
+    }
+  ]
+}

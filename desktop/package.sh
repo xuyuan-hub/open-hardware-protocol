@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Package previously compiled --release targets. No interpreter on the user's PC.
+set -euo pipefail
+cd "$(dirname "$0")"
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+out=$(realpath "${1:?downloads directory required}")
+target=$(realpath "${CARGO_TARGET_DIR:-target}")
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+umask 022
+export SOURCE_DATE_EPOCH=1798675200
+app="$temp/Scientex OHP.app/Contents"
+mkdir -p "$app/MacOS" "$app/Resources"
+install -m 644 ../LICENSE "$app/Resources/LICENSE-OHP"
+rustc --edition 2024 mac-fat.rs -o "$temp/universal"
+"$temp/universal" "$target/x86_64-apple-darwin/release/scientex-ohp" \
+    "$target/aarch64-apple-darwin/release/scientex-ohp" "$app/MacOS/scientex-ohp"
+chmod 755 "$app/MacOS/scientex-ohp"
+cat > "$app/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Scientex OHP</string>
+<key>CFBundleDisplayName</key><string>Scientex OHP</string>
+<key>CFBundleIdentifier</key><string>cn.scientex.ohp</string>
+<key>CFBundleExecutable</key><string>scientex-ohp</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>NSLocalNetworkUsageDescription</key><string>允许 Scientex 网页连接本机 OHP。</string>
+</dict></plist>
+EOF
+# Use the CI signing identity when available on a macOS packaging host.
+if [[ -n "${MAC_SIGN_IDENTITY:-}" ]]; then
+  codesign --force --timestamp --options runtime -s "$MAC_SIGN_IDENTITY" "$temp/Scientex OHP.app"
+fi
+(cd "$temp"; zip -q -r -X Scientex-OHP-macOS.zip 'Scientex OHP.app')
+makensis -V2 "-DVERSION=$version" "-DOUTPUTDIR=$temp" "-DBINDIR=$target/x86_64-pc-windows-gnu/release" setup.nsi
+deb="$temp/deb"
+mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/doc/scientex-ohp"
+install -m 755 "$target/x86_64-unknown-linux-gnu/release/scientex-ohp" "$deb/usr/bin/scientex-ohp"
+install -m 644 ../LICENSE "$deb/usr/share/doc/scientex-ohp/copyright"
+cat > "$deb/DEBIAN/control" <<EOF
+Package: scientex-ohp
+Version: $version
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgcc-s1, curl, cups-client, xdg-utils
+Maintainer: Scientex
+Description: Scientex OHP desktop connector for local USB hardware
+EOF
+cat > "$deb/usr/share/applications/scientex-ohp.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Scientex OHP
+Exec=/usr/bin/scientex-ohp
+Icon=printer
+Terminal=false
+Categories=Utility;
+EOF
+dpkg-deb --root-owner-group --build "$deb" "$temp/scientex-ohp-amd64.deb"
+install -m 644 "$temp/Scientex-OHP-Setup-x64.exe" "$temp/Scientex-OHP-macOS.zip" "$temp/scientex-ohp-amd64.deb" "$out/"
