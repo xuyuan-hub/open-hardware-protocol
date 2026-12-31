@@ -36,6 +36,29 @@ if (window.opener) {
   window.opener.postMessage({ready: true}, campus)
 } else {
   document.querySelector("p").textContent = "请在 Scientex 的设备管理中点击「发现本机设备」。"
+  const check = document.createElement("button")
+  const result = document.createElement("p")
+  result.setAttribute("role", "status")
+  check.textContent = "检查未识别的 USB 串口"
+  check.addEventListener("click", async () => {
+    check.disabled = true
+    result.textContent = "正在检查本机 USB 设备…"
+    try {
+      const response = await fetch("/v1/discover", {
+        method: "POST", headers: {"X-Scientex-OHP": "1"}, credentials: "omit", redirect: "error"
+      })
+      const data = await response.json()
+      if (!response.ok || data.issue === "scan_failed") throw new Error()
+      result.textContent = data.localSerial?.length
+        ? "检测到 USB 串口（" + data.localSerial.join("、") + "）。转接器没有可用的唯一序列号，无法自动登记。请在本机工位配置中指定串口。"
+        : "本次未发现缺少唯一序列号的 USB 串口。"
+    } catch {
+      result.textContent = "无法读取本机设备列表，请检查 OHP 客户端。"
+    } finally {
+      check.disabled = false
+    }
+  })
+  if (navigator.platform.startsWith("Mac")) document.body.append(check, result)
 }
 </script>
 </html>

@@ -100,11 +100,18 @@ impl Inventory {
 }
 
 pub fn discover() -> Result<Inventory> {
+    Ok(discover_with_local_serial()?.0)
+}
+
+/// Also report unidentifiable USB serial adapters as local diagnostics.
+/// Each entry is a VID:PID, never a selector or a hardware identifier.
+/// Two identical adapters may legitimately return the same string twice.
+pub fn discover_with_local_serial() -> Result<(Inventory, Vec<String>)> {
     #[cfg(windows)]
-    let devices = windows::scan()?;
+    let (devices, local_serial) = (windows::scan()?, Vec::new());
     #[cfg(unix)]
-    let devices = unix::scan()?;
-    Ok(Inventory::new(devices))
+    let (devices, local_serial) = unix::scan()?;
+    Ok((Inventory::new(devices), local_serial))
 }
 
 // Drain output concurrently so long driver lists cannot fill a pipe and stall discovery.

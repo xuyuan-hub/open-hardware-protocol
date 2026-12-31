@@ -71,10 +71,25 @@ impl Local {
         reply["devices"] = json!(items);
         reply
     }
+    fn discovery_reply(&mut self, manual: bool, scan: Result<(Inventory, Vec<String>)>) -> Value {
+        let (inventory, serial) = match scan {
+            Ok(result) => result,
+            Err(error) => return self.listing(manual, Err(error)),
+        };
+        let mut reply = self.listing(manual, Ok(inventory));
+        // These adapters have no durable identity. Never issue a selection token.
+        if !manual && !serial.is_empty() {
+            reply["localSerial"] = json!(serial);
+        }
+        reply
+    }
     fn request(&mut self, path: &str, code: Option<&str>) -> Result<Value> {
         if matches!(path, "/v1/discover" | "/v1/printers") {
             ensure!(code.is_none());
-            return Ok(self.listing(path == "/v1/printers", ohp_discovery::discover()));
+            return Ok(self.discovery_reply(
+                path == "/v1/printers",
+                ohp_discovery::discover_with_local_serial(),
+            ));
         }
         let token = path.strip_prefix("/v1/connect/").context("path")?;
         let (id, when) = self.selected.get(token).context("selection")?.clone();
@@ -271,6 +286,19 @@ mod tests {
             local.listing(true, Ok(Inventory::new(devices)))["devices"],
             json!([])
         );
+    }
+    #[test]
+    fn unnumbered_adapters_are_never_registered_or_offered_as_printers() {
+        let mut local = Local::default();
+        let sample = || Ok((Inventory::new(vec![]), vec!["067b:2303".into()]));
+        let reply = local.discovery_reply(false, sample());
+        assert_eq!(reply["localSerial"], json!(["067b:2303"]));
+        assert_eq!(reply["devices"], json!([]));
+        assert!(reply.get("manualUsb").is_none());
+        let printers = local.discovery_reply(true, sample());
+        assert!(printers.get("localSerial").is_none());
+        assert_eq!(printers["devices"], json!([]));
+        assert!(local.selected.is_empty());
     }
     #[test]
     fn manual_queue_is_only_returned_to_the_pairing_dialog() {

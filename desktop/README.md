@@ -24,11 +24,15 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 
 | 接口 | 用途和响应 |
 | --- | --- |
-| `POST /v1/discover` | 返回可唯一识别的设备。可选的 `manualUsb` 是需手动连接的 USB 队列数量。 |
+| `POST /v1/discover` | 返回可唯一识别的设备。可选的 `manualUsb` 是需手动连接的 USB 队列数量。`localSerial` 列出 macOS 上缺少有效序列号的 USB 串口转接器。 |
 | `POST /v1/printers` | 返回需要手动配对的打印队列。 |
 | `POST /v1/connect/{token}` | 重新核对选中设备。自动接入返回 `ticket`，浏览器登录后提交申请。手动配对须加 `X-OHP-Pair` 一次性码，成功返回 `{"paired":true}`。 |
 
 列表包含客户端版本 `version`、发现库版本 `ohpVersion`、自动更新状态 `autoUpdate` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
+
+在 Mac 上直接打开 `http://127.0.0.1:18764/`，点击「检查未识别的 USB 串口」。例如 `"localSerial":["067b:2303"]` 表示检测到一个缺少有效序列号的转接器。该列表只含厂商和产品代码，同型号可以重复。发现过程不会打开串口，无法据此判断转接器另一端是否接了电子秤。
+
+网页应将可选的 `localSerial` 解析为字符串数组，元素格式为 `^[0-9a-f]{4}:[0-9a-f]{4}$`。当数组非空时，在设备列表旁显示「已检测到 USB 串口，转接器缺少唯一序列号，请在本机工位配置中指定串口」，隐藏「未发现」提示。此列表没有选择码，不可提交给接入接口。旧网页忽略该字段时仍可能显示未发现设备。
 
 ## 接入和打印
 
