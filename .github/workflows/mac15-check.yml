@@ -1,0 +1,62 @@
+name: Check 1.7.0 registration and the universal bundle on Apple silicon
+on:
+  push:
+    branches: ['test/ohp-1.7.0-macos15']
+permissions:
+  contents: read
+env:
+  OHP_DISTRIBUTION: ${{ github.workspace }}/desktop/distributions/scientex.json
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1ca55a55bc92eb7d3ee45c40531c5c1770aaa416
+          persist-credentials: false
+      - name: Confirm the exact source
+        run: test "$(git rev-parse HEAD)" = 1ca55a55bc92eb7d3ee45c40531c5c1770aaa416
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          run-id: 52950545844
+          github-token: ${{ github.token }}
+          path: slices
+          pattern: 'x86_64-apple-darwin'
+      - name: Native Apple silicon, with both registration profiles
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          rustup toolchain install stable --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=stable
+          bash desktop/build-macos.sh aarch64
+          env -u OHP_DISTRIBUTION cargo test --locked --manifest-path desktop/Cargo.toml
+          cargo test --locked -p ohp-discovery --features serial-ports
+          mkdir -p slices/aarch64-apple-darwin
+          cp target/mac-desktop/aarch64-apple-darwin/release/scientex-ohp slices/aarch64-apple-darwin/
+      - name: Verify the universal app, both commands and the MCP handshake
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/target/desktop"
+          mkdir -p dist
+          for arch in x86_64 aarch64; do
+            path="$CARGO_TARGET_DIR/$arch-apple-darwin/release"
+            mkdir -p "$path"
+            install -m755 "slices/$arch-apple-darwin/scientex-ohp" "$path/scientex-ohp"
+          done
+          rustup toolchain install stable --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=stable
+          bash desktop/package.sh "$PWD/dist" --mac-only
+          bash desktop/check-macos.sh "$PWD/dist/Scientex-OHP-macOS.zip"
+          cd dist
+          shasum -a 256 Scientex-OHP-macOS.zip >SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-macos-15-universal
+          path: dist/*
+          retention-days: 2
+          if-no-files-found: error
