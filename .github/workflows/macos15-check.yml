@@ -1,0 +1,87 @@
+name: OHP universal package on Apple Silicon
+on:
+  push:
+    branches: ['release/desktop-v1.5.0-macos15']
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE: '80ed4f11b34f1a6fef7b5b37d5cfe696793c8437'
+  OHP_DISTRIBUTION: ${{ github.workspace }}/desktop/distributions/scientex.json
+jobs:
+  native:
+    if: github.repository == 'xuyuan-hub/open-hardware-protocol'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Check the matching native Intel and Windows jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(uname -m)" = arm64
+          api="repos/$GITHUB_REPOSITORY/actions"
+          for job in 163895718244 163895718582; do
+            gh api "$api/jobs/$job" | jq -e --arg id "$SOURCE" '.head_sha == $id and .run_id == 52937659539 and .conclusion == "success"'
+          done
+          gh api "$api/artifacts/18318279275/zip" >"$RUNNER_TEMP/intel.zip"
+          echo '36052591c4bf4d30c585e926abbe01e67fb0894a1eb3b48c6b8fb2c5ea086fb0  '"$RUNNER_TEMP/intel.zip" | shasum -a 256 -c -
+          dest=target/mac-desktop/x86_64-apple-darwin/release
+          mkdir -p "$dest"
+          unzip -p "$RUNNER_TEMP/intel.zip" scientex-ohp >"$dest/scientex-ohp"
+          chmod 755 "$dest/scientex-ohp"
+          codesign --verify "$dest/scientex-ohp"
+      - name: Build the ARM client, run the native tests and check the universal app
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update --target aarch64-apple-darwin
+          export RUSTUP_TOOLCHAIN=stable
+          bash desktop/build-macos.sh aarch64
+          cargo test --locked --workspace
+          mkdir -p dist
+          CARGO_TARGET_DIR="$PWD/target/mac-desktop" bash desktop/package.sh "$PWD/dist" --mac-only
+          bash desktop/check-macos.sh "$PWD/dist/Scientex-OHP-macOS.zip"
+          cd dist
+          shasum -a 256 Scientex-OHP-macOS.zip >SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: universal
+          path: dist/
+          retention-days: 2
+          if-no-files-found: error
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: universal
+          path: dist
+      - name: Publish the verified application if the primary runner is still unavailable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          (cd dist && sha256sum -c SHA256SUMS)
+          primary=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/163895718712" --jq .status)
+          if [[ "$primary" != queued ]] || gh release view desktop-v1.5.0 >/dev/null 2>&1; then
+            echo 'Primary runner assigned. Leave publication to the original workflow.'
+            exit 0
+          fi
+          gh release create desktop-v1.5.0 --target "$SOURCE" --latest=false \
+            --title "Scientex OHP 1.5.0 · macOS" \
+            --notes-file .github/desktop-1.5.0.md \
+            dist/Scientex-OHP-macOS.zip dist/SHA256SUMS
