@@ -25,8 +25,10 @@ jobs:
         with:
           run-id: 52950545844
           github-token: ${{ github.token }}
-          path: slices
-          pattern: 'x86_64-apple-darwin'
+          path: slices/x86_64-apple-darwin
+          name: x86_64-apple-darwin
+      - name: Check the Intel build before compiling
+        run: lipo slices/x86_64-apple-darwin/scientex-ohp -verify_arch x86_64
       - name: Native Apple silicon, with both registration profiles
         run: |
           set -euo pipefail
@@ -36,6 +38,9 @@ jobs:
           bash desktop/build-macos.sh aarch64
           env -u OHP_DISTRIBUTION cargo test --locked --manifest-path desktop/Cargo.toml
           cargo test --locked -p ohp-discovery --features serial-ports
+          cargo test --locked --workspace
+          python3 tests/conformance.py target/debug/open-hardware --call
+          python3 tests/conformance.py python3 examples/independent_scale.py
           mkdir -p slices/aarch64-apple-darwin
           cp target/mac-desktop/aarch64-apple-darwin/release/scientex-ohp slices/aarch64-apple-darwin/
       - name: Verify the universal app, both commands and the MCP handshake
@@ -60,3 +65,29 @@ jobs:
           path: dist/*
           retention-days: 2
           if-no-files-found: error
+
+  release:
+    if: github.repository == 'xuyuan-hub/open-hardware-protocol'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1ca55a55bc92eb7d3ee45c40531c5c1770aaa416
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-macos-15-universal
+          path: dist
+      - name: Publish the verified Mac client for the original release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1ca55a55bc92eb7d3ee45c40531c5c1770aaa416
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create desktop-v1.7.0 --target "$(git rev-parse HEAD)" --latest=false             --title "Scientex OHP 1.7.0 · macOS"             --notes-file .github/desktop-1.7.0.md             dist/Scientex-OHP-macOS.zip dist/SHA256SUMS
