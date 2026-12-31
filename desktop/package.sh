@@ -39,6 +39,9 @@ EOF
 # Use the CI signing identity when available on a macOS packaging host.
 if [[ -n "${MAC_SIGN_IDENTITY:-}" ]]; then
   codesign --force --timestamp --options runtime -s "$MAC_SIGN_IDENTITY" "$temp/Scientex OHP.app"
+elif [[ "$(uname -s)" = Darwin ]]; then
+  # The final Info.plist and LICENSE need to be sealed with the universal executable.
+  codesign --force --sign - "$temp/Scientex OHP.app"
 fi
 (cd "$temp"; zip -q -r -X Scientex-OHP-macOS.zip 'Scientex OHP.app')
 fi
