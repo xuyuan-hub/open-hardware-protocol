@@ -30,7 +30,8 @@ function Get-ItemProperty($LiteralPath,$Name) {
 
 function Scan {
   $json=& "$PSScriptRoot/../src/windows-discovery.ps1"
-  $json | ConvertFrom-Json
+  # Windows PowerShell 5 returns the JSON array as one pipeline item.
+  foreach ($row in ($json | ConvertFrom-Json)) { $row }
 }
 function Check($label,$expected) {
   $rows=@(Scan)

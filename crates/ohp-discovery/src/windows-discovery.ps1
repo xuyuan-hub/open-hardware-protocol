@@ -69,6 +69,7 @@ $devices=@(
   foreach ($q in $queues) {
     if ($q.PortName -notmatch '^(USB[0-9]+$|IP_|WSD-)') {continue}
     $id=Get-PrinterIdentity $q
+    if ($id -isnot [string]) { $id=$null }
     @{id=$id;model=$q.DriverName;queue=$q.Name;port=$q.PortName;kind='label_printer';ready=(!$q.WorkOffline -and $q.PrinterStatus -notin 6,7)}
   }
   foreach ($d in $present.Values) {
