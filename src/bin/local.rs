@@ -14,6 +14,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Task {
+    /// Read local devices and portable hardware IDs without enrolling them.
+    Discover,
     Ports,
     Queues,
     BuildCamera,
@@ -26,8 +28,9 @@ enum Task {
 }
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Task::Discover => println!("{}", local::discover()?),
         Task::Ports => println!("{}", serde_json::to_string_pretty(&local::serial_ports()?)?),
-        Task::Queues => print!("{}", local::queues()?),
+        Task::Queues => println!("{}", local::queues()?),
         Task::Cameras => println!("{}", serde_json::to_string_pretty(&local::list_cameras()?)?),
         Task::BuildCamera => {
             local::build_camera()?;

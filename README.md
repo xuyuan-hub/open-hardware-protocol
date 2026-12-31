@@ -1,6 +1,6 @@
 # Open Hardware Protocol
 
-**[v2.2.0](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
+**[v2.3.0](CHANGELOG.md)** · [协议 2.0](docs/protocol.md) · [Rust 2024](Cargo.toml) · [MIT](LICENSE)
 
 Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设备、读数、执行授权动作并查询结果。Rust 网关负责和现场硬件通信。默认运行离线模拟。
 
@@ -23,7 +23,9 @@ A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. R
 
 **工位主动上报，业务服务器根据心跳维护设备列表。** 以共享标签打印为例，工位通过 HTTPS 或 SSH 隧道里的 HTTP 轮询服务器，服务器在响应中返回任务。工位无需开放入站端口。
 
-OHP v2.2.0 可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
+OHP v2.3.0 将本机发现和硬件识别集中到 [ohp-discovery](crates/ohp-discovery/src/lib.rs)。Rust 应用可直接调用 `ohp_discovery::discover()`，其他应用可读取 `open-hardware-local discover` 输出的 JSON。两种入口均只读取本机状态，设备接入仍由应用授权。详见[本机发现](docs/bench.md#本机发现)。
+
+网关可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
 
 公共版 OHP 提供本机网关和驱动。下图中的工位程序、跨工位注册和共享队列属于业务系统，需要接入方提供。
 

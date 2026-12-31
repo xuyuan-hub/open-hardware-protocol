@@ -80,25 +80,31 @@ pub fn preview(params: &Value) -> Result<Vec<u8>> {
     validate(&c["inputSchema"], params)?;
     drivers::pdf::render(params, &Value::Null)
 }
-pub fn serial_ports() -> Result<Vec<String>> {
-    Ok(serialport::available_ports()?
-        .into_iter()
-        .map(|p| p.port_name)
-        .collect())
-}
+pub use ohp_discovery::identity::serial_ports;
 pub fn queues() -> Result<String> {
-    let data = if cfg!(windows) {
-        run(
-            &mut python("import win32print as w\nfor r in w.EnumPrinters(6): print(r[2])"),
-            &[],
-            Duration::from_secs(10),
-        )?
-    } else {
-        run(
-            Command::new("/usr/bin/lpstat").arg("-a"),
-            &[],
-            Duration::from_secs(6),
-        )?
-    };
-    Ok(String::from_utf8_lossy(&data).into_owned())
+    let printers = ohp_discovery::discover()?
+        .devices
+        .into_iter()
+        .filter(|d| d.kind == "label_printer")
+        .map(|d| d.queue)
+        .collect::<Vec<_>>();
+    Ok(printers.join("\n"))
+}
+
+/// Host-only inventory. This is not a network scan or an MCP catalog extension.
+pub fn discover() -> Result<Value> {
+    let inventory = ohp_discovery::discover()?;
+    let devices: Vec<_> = inventory
+        .devices
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "kind":d.kind, "model":d.model, "hardware_id":d.hardware_id(),
+                "queue":d.queue, "ready":d.ready, "port":d.usb_port
+            })
+        })
+        .collect();
+    Ok(
+        serde_json::json!({"version":ohp_discovery::VERSION, "devices":devices, "identity_conflict":inventory.identity_conflict}),
+    )
 }

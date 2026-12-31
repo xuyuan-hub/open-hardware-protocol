@@ -1,6 +1,6 @@
 # Open Hardware Protocol 2.0
 
-**标识** `open-hardware-protocol/2.0`　**发行版** `v2.2.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
+**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
 本协议定义设备对调用方提供什么信息、参数如何校验、动作如何追踪。参考网关使用 [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 暴露这些能力。设备端保留自己的通信协议。
 
@@ -27,9 +27,11 @@ USB v1 的格式为 `ohp:usb:v1:` 加 64 位小写十六进制 SHA-256 摘要。
 
 1. ASCII 字符串 `ohp:usb:v1` 和一个零字节。
 2. USB 厂商和产品编号，各用 4 位小写十六进制表示，中间用 ASCII 冒号分隔，后接一个零字节。
-3. 设备序列号，去掉首尾空白并将 ASCII 字母转为大写。仅接受 4 至 126 个可打印的非空格 ASCII 字符，排除 `&`、斜线、反斜线、占位值和位置生成的实例标识。参考实现见 [Rust](../src/identity.rs) 和 [本机连接程序](../native/usb_identity.py)。
+3. 设备序列号，去掉首尾空白并将 ASCII 字母转为大写。仅接受 4 至 126 个可打印的非空格 ASCII 字符，排除 `&`、斜线、反斜线、占位值和位置生成的实例标识。实现见 [OHP 发现库](../crates/ohp-discovery/src/identity.rs)。
 
 示例输入为厂商 `abcd`、产品 `0102`、序列号 `ZX-1902`，结果为 `ohp:usb:v1:1de64a134a004be5606598dc1c0fa6a26844e9c53c3eed432d73d6dfeb5120b3`。
+
+本机设备清单可通过 [Rust 库或本机命令](bench.md#本机发现)读取。队列和端口只供本机选取，不能用作跨机标识。MCP 的 `discover_devices` 仍只列出工位配置公开的目标。
 
 标识只用于关联设备。厂商可能重复使用序列号，客户端也可伪造上报。接入方需核验工位权限、检查在线冲突并由管理员确认换机，再允许新工位取得任务。不要上传原始序列号或 USB 路径。稳定标识也应限制访问。
 

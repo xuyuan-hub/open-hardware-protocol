@@ -1,0 +1,79 @@
+# Read one live PnP snapshot. A USB port locates a printer node, never its identity.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$ErrorActionPreference='Stop'
+$present=@{}
+$ports=@{}
+$byPort=@{}
+foreach ($node in Get-PnpDevice -PresentOnly) {
+  $key=$node.InstanceId
+  if (!$key) {continue}
+  $present[$key]=$node
+  if ($key -notmatch '^USBPRINT\\') {continue}
+  $path='HKLM:\SYSTEM\CurrentControlSet\Enum\'+$key+'\Device Parameters'
+  $port=(Get-ItemProperty -LiteralPath $path -Name PortName -ErrorAction SilentlyContinue).PortName
+  if ($key -match '[\\&](USB[0-9]+)$') {
+    if ($port -and $port -ne $Matches[1]) {
+      $ports[$key]='conflict'
+      continue
+    }
+    $port=$Matches[1]
+  }
+  if ($port -match '^USB[0-9]+$') {
+    $ports[$key]=$port
+    $byPort[$port]+= @($key)
+  }
+}
+
+function Get-PhysicalDevice($id,$expectedPort) {
+  for ($i=0; $i -lt 6 -and $id -and $present.ContainsKey($id); $i++) {
+    if ($expectedPort -and $ports[$id] -and $ports[$id] -ne $expectedPort) {return $false}
+    if ($id -match '^USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}\\[^\\]+$') {
+      $caps=(Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Capabilities -ErrorAction SilentlyContinue).Data
+      if ($caps -band 16) {return $id}
+      return
+    }
+    if ($id -notmatch '^(USBPRINT|SWD\\PRINTENUM|USB\\VID_[^\\]+&MI_[0-9A-F]{2})\\') {return}
+    $id=(Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue).Data
+  }
+}
+
+function Get-PrinterIdentity($q) {
+  $port=$q.PortName
+  if ($port -notmatch '^USB[0-9]+$' -or $q.Name -match '\\') {return}
+  $nodes=$byPort[$port]
+  if ($nodes.Count -gt 1) {return}
+  $path='HKLM:\SYSTEM\CurrentControlSet\Control\Print\Printers\'+$q.Name
+  $saved=(Get-ItemProperty -LiteralPath $path -Name PNPDeviceID -ErrorAction SilentlyContinue).PNPDeviceID
+  $found=$null
+  if ($nodes) {
+    $found=Get-PhysicalDevice $nodes[0] $port
+    if (!$found) {return}
+  }
+  foreach ($link in @($q.PNPDeviceID,$saved)) {
+    if (!$link -or !$present.ContainsKey($link)) {continue}
+    $device=Get-PhysicalDevice $link $port
+    # A live parent belongs to another port. Ignore the entire association.
+    if ($device -is [bool]) {return}
+    if (!$device) {continue}
+    if ($found -and $found -ne $device) {return}
+    $found=$device
+  }
+  return $found
+}
+
+$devices=@(
+  foreach ($q in Get-CimInstance Win32_Printer) {
+    if ($q.PortName -notmatch '^(USB[0-9]+$|IP_|WSD-)') {continue}
+    $id=Get-PrinterIdentity $q
+    @{id=$id;model=$q.DriverName;queue=$q.Name;port=$q.PortName;kind='label_printer';ready=(!$q.WorkOffline -and $q.PrinterStatus -notin 6,7)}
+  }
+  foreach ($d in $present.Values) {
+    if ($d.Class -notin 'Camera','Ports') {continue}
+    $id=Get-PhysicalDevice $d.InstanceId
+    if ($id) {
+      $kind=if ($d.Class -eq 'Camera') {'camera'} else {'serial'}
+      @{id=$id;model=$d.FriendlyName;queue='';kind=$kind;ready=($d.Status -eq 'OK')}
+    }
+  }
+)
+ConvertTo-Json -InputObject $devices -Compress

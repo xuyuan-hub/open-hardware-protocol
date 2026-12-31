@@ -3,7 +3,7 @@
 pub mod catalog;
 mod drivers;
 mod gateway;
-pub mod identity;
+pub use ohp_discovery::{self as discovery, identity};
 mod journal;
 pub mod local;
 pub mod mcp;

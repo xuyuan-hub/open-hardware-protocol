@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Value, json};
-use std::{collections::HashMap, process::Command, time::Duration};
+use std::{process::Command, time::Duration};
 use url::Url;
 const WIN: &str = include_str!("../../native/winprint.py");
 const WAIT: Duration = Duration::from_secs(6);
@@ -26,118 +26,46 @@ fn queue(d: &Value) -> Result<String> {
     );
     Ok(q)
 }
-fn usb(serial: &str) -> Result<Option<String>> {
-    let mut matches = Vec::new();
-    ensure!(!serial.is_empty(), "INVALID_SERIAL");
-    if cfg!(target_os = "macos") {
-        let bytes = run(
-            Command::new("/usr/sbin/ioreg").args(["-a", "-r", "-c", "IOUSBHostDevice"]),
-            &[],
-            WAIT,
-        )?;
-        let plist = plist::Value::from_reader_xml(bytes.as_slice())?;
-        let mut stack: Vec<_> = plist.as_array().into_iter().flatten().collect();
-        let mut seen = std::collections::HashSet::new();
-        while let Some(node) = stack.pop() {
-            if let Some(m) = node.as_dictionary() {
-                if let Some(entry) = m
-                    .get("IORegistryEntryID")
-                    .and_then(|v| v.as_unsigned_integer())
-                    && !seen.insert(entry)
-                {
-                    continue;
-                }
-                if m.get("USB Serial Number")
-                    .and_then(|s| s.as_string())
-                    .is_some_and(|s| s.trim().eq_ignore_ascii_case(serial.trim()))
-                {
-                    let id = |k: &str| m.get(k)?.as_unsigned_integer()?.try_into().ok();
-                    matches.push(id("idVendor").zip(id("idProduct")));
-                }
-                stack.extend(
-                    m.get("IORegistryEntryChildren")
-                        .and_then(|a| a.as_array())
-                        .into_iter()
-                        .flatten(),
-                );
-            }
-        }
+// Only return portable observations. Queue names, CUPS URIs and PnP paths stay local.
+fn observation(printer: &ohp_discovery::Device, windows: bool) -> Result<Value> {
+    ensure!(printer.ready, "QUEUE_NOT_READY");
+    let evidence = if windows {
+        "windows_queue"
+    } else if printer.hardware_id().is_some() {
+        "usb_serial"
     } else {
-        for d in std::fs::read_dir("/sys/bus/usb/devices")?.flatten() {
-            let read = |name: &str| std::fs::read_to_string(d.path().join(name)).ok();
-            if read("serial").is_some_and(|s| s.trim().eq_ignore_ascii_case(serial.trim())) {
-                let id = |k: &str| u16::from_str_radix(read(k)?.trim(), 16).ok();
-                matches.push(id("idVendor").zip(id("idProduct")));
-            }
-        }
+        "system_queue"
+    };
+    let mut details = json!({"evidence":evidence});
+    if let Some(id) = printer.hardware_id() {
+        details["hardware_id"] = json!(id);
     }
-    ensure!(matches.len() == 1, "USB_UNAVAILABLE");
-    Ok(matches[0].and_then(|(vid, pid)| crate::identity::usb(vid, pid, serial)))
+    Ok(details)
 }
+
 pub fn probe(d: &Value) -> Result<Value> {
-    let q = binding(d, "queue_env")?;
-    if d["driver"] == "windows_label" {
-        run(&mut python(WIN), format!("{d}\n").as_bytes(), WAIT)?;
-        let mut details = json!({"evidence":"windows_queue"});
-        // A legacy or network queue may not expose a physical USB parent.
-        if let Ok(bytes) = run(
-            &mut python(include_str!("../../native/usb_identity.py")),
-            q.as_bytes(),
-            WAIT,
-        ) && let Ok(id) = serde_json::from_slice::<String>(&bytes)
-        {
-            details["hardware_id"] = json!(id);
-        }
-        return Ok(details);
-    }
-    let bytes = run(
-        Command::new("/usr/bin/lpoptions").args(["-p", &queue(d)?]),
-        &[],
-        WAIT,
-    )?;
-    let options = shlex::split(std::str::from_utf8(&bytes)?)
-        .ok_or_else(|| anyhow::anyhow!("INVALID_OPTIONS"))?;
-    let map: HashMap<_, _> = options.iter().filter_map(|s| s.split_once('=')).collect();
-    let opt = |k: &str| map.get(k).copied().unwrap_or("");
-    let uri = opt("device-uri");
+    let windows = d["driver"] == "windows_label";
+    let q = if windows {
+        binding(d, "queue_env")?
+    } else {
+        queue(d)?
+    };
+    let inventory = ohp_discovery::discover()?;
+    let printer = inventory
+        .printer(&q)
+        .ok_or_else(|| anyhow::anyhow!("QUEUE_NOT_READY"))?;
     if d.get("device_uri_env").is_some() {
-        ensure!(uri == binding(d, "device_uri_env")?, "PRINTER_CHANGED");
+        ensure!(
+            printer.matches_uri(&binding(d, "device_uri_env")?),
+            "PRINTER_CHANGED"
+        );
     }
-    ensure!(
-        matches!(opt("printer-state"), "3" | "4")
-            && opt("printer-is-accepting-jobs") == "true"
-            && ![
-                "offline",
-                "media-empty",
-                "media-needed",
-                "cover-open",
-                "door-open",
-                "paused",
-                "media-jam"
-            ]
-            .iter()
-            .any(|s| opt("printer-state-reasons").contains(s)),
-        "QUEUE_NOT_READY"
-    );
-    if let Ok(url) = Url::parse(uri)
-        && url.scheme() == "usb"
-    {
-        let serials: Vec<_> = url
-            .query_pairs()
-            .filter(|(k, _)| k == "serial")
-            .map(|(_, v)| v)
-            .collect();
-        if !serials.is_empty() {
-            ensure!(serials.len() == 1, "USB_UNAVAILABLE");
-            let mut details = json!({"evidence":"usb_serial"});
-            if let Some(id) = usb(&serials[0])? {
-                details["hardware_id"] = json!(id);
-            }
-            return Ok(details);
-        }
+    let details = observation(printer, windows)?;
+    if windows {
+        // GDI still checks the configured paper size before submission.
+        run(&mut python(WIN), format!("{d}\n").as_bytes(), WAIT)?;
     }
-    ensure!(!q.is_empty(), "INVALID_QUEUE");
-    Ok(json!({"evidence":"system_queue"}))
+    Ok(details)
 }
 pub fn members<'a>(list: &'a [Value], pool: &'a Value) -> impl Iterator<Item = &'a Value> {
     list.iter()
@@ -297,6 +225,28 @@ pub fn refresh(c: &Catalog, out: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_only_exposes_the_shared_physical_identity() {
+        let id = crate::identity::usb(0xabcd, 0x102, "ZX-1902").unwrap();
+        let mut d =
+            ohp_discovery::Device::new(id.clone(), "label_printer", "Label", "local queue", true);
+        d.usb_port = Some("USB002".into());
+        assert_eq!(
+            observation(&d, true).unwrap(),
+            json!({"evidence":"windows_queue","hardware_id":id})
+        );
+        assert_eq!(
+            observation(&d, false).unwrap(),
+            json!({"evidence":"usb_serial","hardware_id":id})
+        );
+        let manual = ohp_discovery::Device::manual("local queue", true);
+        assert_eq!(
+            observation(&manual, true).unwrap(),
+            json!({"evidence":"windows_queue"})
+        );
+        d.ready = false;
+        assert!(observation(&d, false).is_err());
+    }
     #[test]
     fn pool_selects_only_enabled_queues_with_matching_media() {
         let cfg: Value = serde_json::from_str(include_str!("../../examples/bench.json")).unwrap();

@@ -1,5 +1,11 @@
 # 版本记录
 
+## v2.3.0
+
+- 新增 [ohp-discovery](crates/ohp-discovery/src/lib.rs) Rust 库和 `open-hardware-local discover` 命令，网关与桌面应用共用本机 USB 发现、打印队列关联、硬件标识和冲突判断。
+- Windows 在 WMI 缺少队列标识时核对当前在线的 USBPRINT 节点和系统保存的关联。无需修改注册表。macOS 与 Linux 将 CUPS 记录和已连接的 USB 设备核对。
+- 本机发现不再使用 Python 脚本。协议仍为 `open-hardware-protocol/2.0`，既有硬件标识和 MCP 设备目录的权限范围保持不变。
+
 ## v2.2.0
 
 - 在设备状态中增加可选的 [硬件标识](docs/protocol.md#跨工位硬件标识)。标签机和 USB 串口设备可在更换电脑后保留同一标识。原始序列号留在本机。

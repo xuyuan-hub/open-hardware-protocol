@@ -1,6 +1,10 @@
-# v2.2.0 验证范围
+# v2.3.0 验证范围
 
-在 Linux 上用 Rust 1.100.0 离线构建并运行 `cargo test --release --locked`，37 项通过。另用 `python3 -m unittest discover -s tests -p 'test_usb_identity.py'` 核对 CUPS、Windows 设备实例与 Rust 的相同测试向量、重复序列号和无效标识。使用模拟设备数据，未连接实体打印机。macOS 与 Windows 的 USB 驱动仍需现场验证。
+在 Linux 上运行 `cargo test --workspace --release --locked`，覆盖共享发现库、网关状态、模拟设备和回环服务。通过 `pwsh -NoProfile -File crates/ohp-discovery/tests/windows-discovery.ps1` 模拟 Windows 的 WMI、注册表及在线 PnP 节点，检查同型号双机、换口、缺少标识、离线父设备和关联冲突。未在实体打印机上出纸。
+
+## v2.2.0 验证记录
+
+在 Linux 上通过 37 项 Rust 测试。另用模拟设备数据核对了当时的 Python 适配器在 CUPS 与 Windows 下的硬件标识、重复序列号和无效标识。
 
 ## v2.1.0 验证记录
 

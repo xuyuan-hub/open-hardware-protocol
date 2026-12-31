@@ -33,7 +33,31 @@ macOS、Linux 上的 CUPS 和各平台的串口驱动由 Rust 直接调用。mac
 
 保留实际使用的条目。没有独立扫码枪就移除 `scanner-1`，相机仍能扫码。没有打印机就同时移除 `label-pool` 和所有成员。增加设备时复制同类条目，更换 `target_id`、`title`、`location` 和环境变量名。打印机还需要唯一的 `printer_number`。变更配置后调高受影响设备和池的 `revision`，重启客户端加载。不要把同一物理设备的两个别名分别登记。
 
-先在本地终端查看系统里的标识。**列表可能包含设备序列号，请勿把输出提交到仓库。**
+### 本机发现
+
+请在本地终端查看。设备名称可能带有序列号，请勿将输出提交到仓库。
+
+`open-hardware-local discover` 输出 JSON，包含 `version`、`devices` 和 `identity_conflict`。命令只读取当前电脑上的 USB 设备和打印队列，不会打开相机、写串口、打印或登记设备。Windows 使用系统 PowerShell 查询 PnP，macOS 和 Linux 使用 CUPS 及本机 USB 信息。
+
+- 每项包含 `kind`、`model`、`ready`、`hardware_id`、`queue` 和 `port`。同型号打印机可按当前 USB 端口区分。更换接口后，身份仍取决于可验证的硬件序列号。
+- `hardware_id` 为空的队列需要手动确认。重复的标识会从清单中排除，并设置 `identity_conflict`。读取失败时命令以非零状态退出。
+- 清单仅供本机使用。对外只提交用户选中的必要字段。工位 MCP 的 `discover_devices` 仍只查询配置中的设备。
+
+Rust 客户端可直接依赖同一仓库的库。应用无需启动网关进程或安装 Python 即可发现设备。
+
+```toml
+[dependencies]
+ohp-discovery = { git = "https://github.com/xuyuan-hub/open-hardware-protocol.git", tag = "v2.3.0" }
+```
+
+```rust
+let inventory = ohp_discovery::discover()?;
+for device in inventory.devices {
+    println!("{} {} {}", device.kind, device.model, device.ready);
+}
+```
+
+也可以单独列出打印队列和串口。
 
 ```sh
 open-hardware-local queues
