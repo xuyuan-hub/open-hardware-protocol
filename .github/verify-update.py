@@ -38,18 +38,18 @@ def gateway_check(home, root, env):
     if sys.platform=="win32":
         gateway=directory/"open-hardware-2.4.0.exe"
     for command in ([gateway] if sys.platform=="win32" else [gateway, local]):
-        result = subprocess.check_output([command, "--version"],env=env,text=True,timeout=10).strip()
+        result = subprocess.check_output([command, "--version"],env=env,text=True,encoding="utf-8",timeout=10).strip()
         assert result=="open-hardware-protocol 2.4.0",result
     if sys.platform!="win32":
-        probe = subprocess.check_output([local, "discover"],env=env,text=True,timeout=45)
+        probe = subprocess.check_output([local, "discover"],env=env,text=True,encoding="utf-8",timeout=45)
         discovered = json.loads(probe)
         assert discovered["version"] == "2.4.0" and isinstance(discovered["devices"],list)
         print("OHP native read-only discovery responded.",flush=True)
     cfg=Path("examples/bench.json").resolve()
     if cfg.exists():
-        result=subprocess.check_output([gateway,"--config",cfg,"--check"],env=env,text=True,timeout=10)
+        result=subprocess.check_output([gateway,"--config",cfg,"--check"],env=env,text=True,encoding="utf-8",timeout=10)
         assert json.loads(result)["version"]=="2.4.0"
-    process=subprocess.Popen([gateway],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env)
+    process=subprocess.Popen([gateway],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf-8",env=env)
     try:
         def rpc(i,method,params):
             req={"jsonrpc":"2.0","method":method,"params":params}
