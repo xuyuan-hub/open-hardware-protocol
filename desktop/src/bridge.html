@@ -55,7 +55,7 @@ if (window.opener) {
         [port.model, port.usbId, port.serialPort || "系统尚未分配串口"].filter(Boolean).join(" · ")
       )
       result.textContent = ports.length
-        ? ports.join("\n") + "\n以上转接器没有可用的 USB 序列号，仅供本机使用。"
+        ? ports.join("\n") + "\n在 Scientex 的「发现本机设备」中选择对应串口，点击「手动登记」。"
         : "本次未发现缺少序列号的 USB 串口。"
     } catch {
       result.textContent = "无法读取本机设备列表，请检查 OHP 客户端。"

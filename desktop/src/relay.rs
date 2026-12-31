@@ -172,9 +172,35 @@ pub enum State {
     Ended,
 }
 pub type Status = Arc<Mutex<State>>;
+// This selector never leaves the computer. A port is a connection, not a USB identity.
+// Recheck the port, adapter and model on selection, after restarting and on every poll.
+pub fn selector(device: &Device) -> Option<String> {
+    if device.hardware_id().is_some() || device.manual_only() {
+        return Some(device.id.clone());
+    }
+    let port = device.usb_port.as_deref()?;
+    if device.kind != "serial"
+        || !device.ready
+        || port.is_empty()
+        || device.id.strip_prefix("port:") != Some(port)
+    {
+        return None;
+    }
+    let data = json!([port, device.usb_code, device.model]).to_string();
+    Some(format!("serial:{:x}", Sha256::digest(data.as_bytes())))
+}
+
+fn observed(uid: &str, attached: bool) -> Value {
+    if uid.starts_with("serial:") {
+        json!(attached)
+    } else {
+        json!(attached.then_some(uid))
+    }
+}
+
 pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<String>)> {
     ensure!(device.manual_only() == code.is_some());
-    ensure!(device.manual_only() || device.hardware_id().is_some());
+    let uid = selector(device).context("missing port or device")?;
     let agent = format!(
         "relay-{:024x}",
         u128::from_le_bytes(random(16).try_into().unwrap()) >> 32
@@ -183,7 +209,7 @@ pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<Str
     if host.is_empty() {
         host = std::env::consts::OS.to_owned()
     }
-    let mut auth = json!({"agent":agent,"key":URL_SAFE_NO_PAD.encode(random(32)),"uid":device.id,
+    let mut auth = json!({"agent":agent,"key":URL_SAFE_NO_PAD.encode(random(32)),"uid":uid,
         "queue":device.queue,"kind":device.kind});
     if let Some(code) = code {
         let response = post(
@@ -240,16 +266,23 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                     .ok()
                     .into_iter()
                     .flat_map(|scan| scan.devices)
-                    .find(|d| d.id == uid && auth["kind"] == d.kind && auth["queue"] == d.queue);
-                let seen = device.as_ref().map(|d| &d.id);
+                    .find(|d| {
+                        auth["kind"] == d.kind
+                            && auth["queue"] == d.queue
+                            && selector(d).as_deref() == Some(uid.as_str())
+                    });
+                let seen = observed(&uid, device.is_some());
                 if !approved {
                     let result = post(&auth, "poll", json!({"identifying":seen}))?;
                     if result["detached"] == true {
                         return Ok(false);
                     }
                     if result["approved"] == true {
-                        if result.get("peripheral").is_some() {
-                            auth["peripheral"] = result["peripheral"].clone()
+                        if let Some(number) = result["peripheral"].as_u64() {
+                            ensure!(number > 0 && auth["kind"] != "label_printer");
+                            auth["peripheral"] = json!(number)
+                        } else if auth["kind"] != "label_printer" {
+                            bail!("expected peripheral")
                         } else if result["number"].as_u64().is_some() {
                             auth["number"] = result["number"].clone();
                             auth["paper"] = result["paper"].clone();
@@ -305,10 +338,42 @@ pub fn resume(path: &Path) -> Result<(String, Status)> {
     let uid = auth["uid"].as_str().context("missing id")?.to_owned();
     let manual = auth["kind"] == "label_printer"
         && Device::manual_queue(&uid).is_some_and(|q| auth["queue"] == q);
-    if !manual && !ohp_discovery::identity::is_hardware_id(&uid) {
+    let serial = auth["kind"] == "serial"
+        && auth["queue"] == ""
+        && auth["peripheral"].as_u64().is_some_and(|n| n > 0)
+        && uid
+            .strip_prefix("serial:")
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+    if !manual && !serial && !ohp_discovery::identity::is_hardware_id(&uid) {
         bail!("invalid identity")
     }
     let state = Arc::new(Mutex::new(State::Connected));
     spawn(path.parent().context("parent")?, auth, state.clone());
     Ok((uid, state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_status_is_local_to_the_selected_port() {
+        let adapter = |port: &str| {
+            let mut dev = Device::new(format!("port:{port}"), "serial", "USB adapter", "", true);
+            dev.usb_port = Some(port.into());
+            dev
+        };
+        let a = adapter("COM4");
+        let b = adapter("COM5");
+        let key = selector(&a).unwrap();
+        assert_ne!(key, selector(&b).unwrap());
+        assert_eq!(key, selector(&adapter("COM4")).unwrap());
+        assert_eq!(observed(&key, true), json!(true));
+        assert_eq!(observed(&key, false), json!(false));
+        assert_eq!(observed("usb", true), json!("usb"));
+        assert_eq!(observed("usb", false), Value::Null);
+        assert!(a.hardware_id().is_none());
+        assert!(!descriptor(&a).to_string().contains("COM"));
+        assert!(selector(&Device::new(a.id.clone(), "serial", "no port", "", true)).is_none());
+    }
 }

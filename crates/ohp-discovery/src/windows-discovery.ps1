@@ -75,13 +75,10 @@ $devices=@(
       $key='HKLM:\SYSTEM\CurrentControlSet\Enum\'+$d.InstanceId+'\Device Parameters'
       $port=(Get-ItemProperty -LiteralPath $key -Name PortName -ErrorAction SilentlyContinue).PortName
     }
-    if ($id -or $port -match '^COM[0-9]+
-  }
-)
-ConvertTo-Json -InputObject $devices -Compress
-) {
+    if ($id -or $port -match '^COM[0-9]+$') {
       $kind=if ($d.Class -eq 'Camera') {'camera'} else {'serial'}
-      @{id=$id;model=$d.FriendlyName;queue='';port=$port;kind=$kind;ready=($d.Status -eq 'OK')}
+      $model=$d.FriendlyName -replace '\s*\(COM[0-9]+\)$',''
+      @{id=$id;model=$model;queue='';port=$port;kind=$kind;ready=($d.Status -eq 'OK')}
     }
   }
 )

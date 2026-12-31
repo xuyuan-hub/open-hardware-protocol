@@ -49,7 +49,7 @@ Rust 客户端可直接依赖同一仓库的库。应用无需启动网关进程
 
 ```toml
 [dependencies]
-ohp-discovery = { git = "https://github.com/xuyuan-hub/open-hardware-protocol.git", tag = "v2.3.3" }
+ohp-discovery = { git = "https://github.com/xuyuan-hub/open-hardware-protocol.git", tag = "v2.3.4" }
 ```
 
 ```rust

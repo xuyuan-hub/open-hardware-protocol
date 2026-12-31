@@ -67,12 +67,21 @@ impl Local {
                 continue;
             }
             let mut entry = host::descriptor(&device);
+            if let Some(key) = relay::selector(&device) {
+                let token = relay::token();
+                entry["token"] = json!(token);
+                entry["connected"] = json!(matches!(self.state(&key), State::Connected));
+                self.selected.insert(token, (key, Instant::now()));
+            } else if device.kind != "serial" {
+                continue;
+            } else {
+                entry["unavailable"] = json!(true);
+            }
             if device.kind == "serial" {
                 if let Some(port) = device.usb_port.as_deref() {
                     entry["serialPort"] = json!(port);
                 }
                 if device.hardware_id().is_none() {
-                    // Local port labels are not transferable identities or pairing tokens.
                     if let Some(code) = device.usb_code {
                         // Both IOKit and the serial driver can report the same adapter.
                         // Consume one observation only, as two adapters can share a VID:PID.
@@ -87,10 +96,6 @@ impl Local {
             } else if let Some(port) = device.usb_port {
                 entry["port"] = json!(port);
             }
-            let token = relay::token();
-            entry["token"] = json!(token);
-            entry["connected"] = json!(matches!(self.state(&device.id), State::Connected));
-            self.selected.insert(token, (device.id, Instant::now()));
             items.push(entry);
         }
         if !manual {
@@ -130,7 +135,7 @@ impl Local {
         let dev = ohp_discovery::discover()?
             .devices
             .into_iter()
-            .find(|d| d.id == id)
+            .find(|d| relay::selector(d).as_deref() == Some(id.as_str()))
             .context("disconnected")?;
         let root = relay::directory()?;
         let (registration, ticket) = relay::request(&dev, code)?;
@@ -313,7 +318,7 @@ mod tests {
         );
     }
     #[test]
-    fn unidentified_serial_is_visible_without_a_registration_token() {
+    fn manual_serial_selection_rechecks_adapter_and_port() {
         let mut local = Local::default();
         let mut port = Device::new(
             "port:/dev/cu.usbserial-140".into(),
@@ -328,8 +333,29 @@ mod tests {
             reply["localSerial"][0]["serialPort"],
             "/dev/cu.usbserial-140"
         );
-        assert!(reply["localSerial"][0].get("token").is_none());
-        assert!(local.selected.is_empty());
+        let token = reply["localSerial"][0]["token"].as_str().unwrap();
+        assert_eq!(reply["localSerial"][0]["connected"], false);
+        let key = local.selected[token].0.clone();
+        assert!(key.starts_with("serial:") && !key.contains("usbserial"));
+        assert!(
+            local
+                .request(&format!("/v1/connect/{token}"), Some("0123456789ABCDEF"))
+                .is_err()
+        );
+        local.workers.insert(
+            key.clone(),
+            std::sync::Arc::new(std::sync::Mutex::new(State::Connected)),
+        );
+        let next = local.listing(false, Ok(Inventory::new(vec![port.clone()])));
+        assert_eq!(next["localSerial"][0]["connected"], true);
+        let mut other = port.clone();
+        other.model = "Another USB adapter".into();
+        assert_ne!(relay::selector(&other), Some(key.clone()));
+        other = port.clone();
+        other.usb_code = Some("1234:5678".into());
+        assert_ne!(relay::selector(&other), Some(key));
+        other.ready = false;
+        assert!(relay::selector(&other).is_none());
         assert_eq!(reply["devices"], json!([]));
         let manual = local.listing(true, Ok(Inventory::new(vec![port.clone()])));
         assert_eq!(manual["devices"], json!([]));
@@ -342,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn unnumbered_adapters_are_never_registered_or_offered_as_printers() {
+    fn usb_observation_alone_is_not_a_selectable_port() {
         let mut local = Local::default();
         let sample = || Ok((Inventory::new(vec![]), vec!["067b:2303".into()]));
         let reply = local.discovery_reply(false, sample());
@@ -381,14 +407,13 @@ mod tests {
             let list = result["localSerial"].as_array().unwrap();
             assert_eq!(list.len(), n);
             assert_eq!(list[0]["serialPort"], "/dev/cu.usbserial-140");
-            assert!(
-                list.iter()
-                    .all(|p| p["usbId"] == "067b:2303" && p.get("token").is_none())
-            );
+            assert!(list.iter().all(|p| p["usbId"] == "067b:2303"));
             if n == 2 {
                 assert!(list[1].get("serialPort").is_none());
+                assert!(list[1].get("token").is_none());
             }
-            assert!(local.selected.is_empty());
+            assert!(list[0]["token"].is_string());
+            assert_eq!(local.selected.len(), n);
         }
     }
     #[test]

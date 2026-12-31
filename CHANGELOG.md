@@ -1,5 +1,10 @@
 # 版本记录
 
+## v2.3.4 和 Scientex OHP 桌面客户端 1.4.0
+
+- 支持为没有出厂序列号的 USB 串口发起手动登记，核对所选端口后只报告连接状态。
+- 修正 Windows 发现脚本中 COM 端口的判断，增加两台同型号转接器的模拟测试。
+
 ## v2.3.3 和 Scientex OHP 桌面客户端 1.3.1
 
 - 合并 [PR #2](https://github.com/xuyuan-hub/open-hardware-protocol/pull/2)。macOS 读取 USB 接口类型，能够发现没有出厂序列号的 PL2303 转接器。系统尚未提供串口时，可查看 USB 型号代码。
