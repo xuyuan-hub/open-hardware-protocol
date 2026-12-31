@@ -18,6 +18,6 @@ if ($items.Count -ne 2 -or (($items.port | Sort-Object) -join ',') -ne 'COM4,COM
 }
 foreach ($item in $items) {
     if ($item.id -or $item.kind -ne 'serial' -or !$item.ready -or $item.model -ne 'USB Serial') {
-        throw 'Expected a manual serial device without a hardware ID'
+        throw ("Unexpected simulated COM device: " + ($item | ConvertTo-Json -Compress))
     }
 }

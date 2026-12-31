@@ -70,6 +70,8 @@ $devices=@(
   foreach ($d in $present.Values) {
     if ($d.Class -notin 'Camera','Ports') {continue}
     $id=Get-PhysicalDevice $d.InstanceId
+    # Windows PowerShell can serialize an empty pipeline as an object.
+    if ($id -isnot [string]) { $id=$null }
     $port=$null
     if ($d.Class -eq 'Ports' -and $d.InstanceId -match '^(USB|FTDIBUS)\\') {
       $key='HKLM:\SYSTEM\CurrentControlSet\Enum\'+$d.InstanceId+'\Device Parameters'
