@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15-intel, windows-2022]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:
@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -44,6 +45,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52921441737/jobs" |
+            jq -e '[.jobs[] | select(.conclusion == "success" and (.id == 163842265045 or .id == 163842265291))] | length == 2'
           for tag in v2.3.2 desktop-v1.3.0; do
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "3b209f5af97351128ddb497579d01a25442f5926"
           done

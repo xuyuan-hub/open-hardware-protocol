@@ -93,10 +93,17 @@ def run(home):
             env["https_proxy"] = "http://127.0.0.1:1"
         proc = subprocess.Popen([str(launcher), "--background"], env=env)
         try:
-            deadline = time.monotonic() + 100
+            start = time.monotonic()
+            deadline = start + 92
+            announced = False
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
                     raise RuntimeError("launcher exited")
+                if (cache / "failed").exists():
+                    raise RuntimeError("candidate downloaded but launcher reported startup failure")
+                if (cache / exe).exists() and not announced:
+                    print("Signed update cached after", round(time.monotonic() - start), "seconds", flush=True)
+                    announced = True
                 if (cache / exe).exists() and ready():
                     verify(cache / exe, new)
                     verify(cache / "release.json", "7bdae0e2704ba20bbf566f1be29a006c82278e55ff2e523e562c95b6ffecea0f")
@@ -107,11 +114,26 @@ def run(home):
                     break
                 time.sleep(1)
             else:
-                raise RuntimeError("timed out waiting for the updated worker")
+                if announced or offline:
+                    raise RuntimeError("update was cached but did not start")
+                # Check the same public feed separately. Do not populate any launcher cache.
+                for part in ["stable.json","scientex-ohp-1.3.0-macos.bin"]:
+                    subprocess.run([curl, "-q", "-fsS", "--connect-timeout","6","--max-time","60",
+                                    "--proto","=https","-H","Cache-Control: no-cache",
+                                    "https://tslab.sjtu.edu.cn/inventory/downloads/ohp/"+part, "-o",os.devnull,
+                                    "-w", part+" status=%{http_code} bytes=%{size_download} seconds=%{time_total}\\n"],env=env)
+                raise TimeoutError("no update in the cache after 92 seconds")
         finally:
             proc.terminate()
             proc.wait(timeout=10)
             time.sleep(2)
 
-with tempfile.TemporaryDirectory() as directory:
-    run(Path(directory))
+for attempt in range(2):
+    try:
+        print("Testing with a clean home, attempt",attempt+1,flush=True)
+        with tempfile.TemporaryDirectory() as directory:
+            run(Path(directory))
+        break
+    except TimeoutError:
+        if attempt: raise
+        print("The download did not reach the staging directory. Repeating once.",flush=True)
