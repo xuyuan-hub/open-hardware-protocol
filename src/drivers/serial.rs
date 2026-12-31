@@ -52,6 +52,52 @@ pub fn port(d: &Value) -> Result<String> {
     }
     Ok(name)
 }
+
+#[cfg(target_os = "macos")]
+fn is_pl2303(name: &str) -> bool {
+    serialport::available_ports().is_ok_and(|ports| {
+        ports.into_iter().any(|entry| {
+            entry.port_name == name
+                && matches!(entry.port_type, serialport::SerialPortType::UsbPort(usb)
+                    if (usb.vid, usb.pid) == (0x067b, 0x2303))
+        })
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn prepare_pl2303_scale(port: &mut serialport::TTYPort, continuous: bool) -> Result<()> {
+    use nix::sys::termios::{BaudRate, SetArg, cfsetspeed, tcgetattr, tcsetattr};
+    use std::io::{ErrorKind, Read};
+    use std::os::fd::AsRawFd;
+
+    // On AppleUSBPLCOM the custom IOSSIOSPEED ioctl can yield a stream of NULs.
+    // Reapply the standard 9600 rate on the same descriptor.
+    let fd = port.as_raw_fd();
+    let mut settings = tcgetattr(fd)?;
+    cfsetspeed(&mut settings, BaudRate::B9600)?;
+    tcsetattr(fd, SetArg::TCSANOW, &settings)?;
+
+    if continuous {
+        // The adapter can deliver a backlog even after a kernel input flush.
+        // Drain it for one maximum frame time (64 bytes at 9600 8N1, rounded up).
+        let timeout = port.timeout();
+        let until = Instant::now() + Duration::from_millis(67);
+        let mut buffer = [0; 1024];
+        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+            port.set_timeout(remaining.max(Duration::from_millis(1)))?;
+            match port.read(&mut buffer) {
+                Ok(0) => bail!("SERIAL_UNAVAILABLE"),
+                Ok(_) => (),
+                Err(e) if e.kind() == ErrorKind::TimedOut => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        port.set_timeout(timeout)?;
+    }
+    Ok(())
+}
+
 pub(super) fn open(d: &Value) -> Result<Box<dyn SerialPort>> {
     let name = port(d)?;
     // Darwin pseudo terminals lack IOSSIOSPEED. USB serial ports still use the configured rate.
@@ -70,10 +116,23 @@ pub(super) fn open(d: &Value) -> Result<Box<dyn SerialPort>> {
     } else {
         serialport::StopBits::One
     };
-    let stream = serialport::new(name, speed)
+    let builder = serialport::new(name.as_str(), speed)
         .parity(parity)
         .stop_bits(stop)
-        .timeout(Duration::from_millis(d["timeout_ms"].as_u64().unwrap()))
+        .timeout(Duration::from_millis(d["timeout_ms"].as_u64().unwrap()));
+    #[cfg(target_os = "macos")]
+    let stream: Box<dyn SerialPort> = {
+        let mut port = builder
+            .open_native()
+            .map_err(|_| anyhow::anyhow!("SERIAL_UNAVAILABLE"))?;
+        if speed == 9600 && d["driver"] == "serial_scale" && is_pl2303(&name) {
+            prepare_pl2303_scale(&mut port, d["mode"] == "continuous")
+                .map_err(|_| anyhow::anyhow!("SERIAL_UNAVAILABLE"))?;
+        }
+        Box::new(port)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let stream = builder
         .open()
         .map_err(|_| anyhow::anyhow!("SERIAL_UNAVAILABLE"))?;
     stream.clear(serialport::ClearBuffer::Input)?;
@@ -150,6 +209,23 @@ pub fn scan(d: &Value, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pl2303_discards_startup_data_and_restores_timeout() {
+        use std::io::Write;
+        let (mut source, mut scale) = serialport::TTYPort::pair().unwrap();
+        let timeout = Duration::from_millis(900);
+        scale.set_timeout(timeout).unwrap();
+        source.write_all(&[0; 256]).unwrap();
+        source.write_all(b"ST,NT,+  23.00 g\r\n").unwrap();
+        prepare_pl2303_scale(&mut scale, true).unwrap();
+        assert_eq!(scale.timeout(), timeout);
+        source.write_all(b"ST,NT,+   0.00 g\r\n").unwrap();
+        let frame = line(&mut scale, Instant::now() + timeout, 64).unwrap();
+        assert_eq!(units(&frame).unwrap_err().to_string(), "WAIT_EMPTY");
+    }
+
     #[test]
     fn frames() {
         assert_eq!(units("ST,NT,+  12.3400 g\r\n").unwrap(), 123400);

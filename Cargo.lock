@@ -1210,6 +1210,7 @@ dependencies = [
  "flate2",
  "image",
  "jsonschema",
+ "nix",
  "ohp-discovery",
  "plist",
  "qrcode",
