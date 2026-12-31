@@ -64,6 +64,8 @@ open-hardware-local queues
 open-hardware-local ports
 ```
 
+在 macOS 上，同一根 USB 转串口线通常会列出一对 `/dev/cu.*` 和 `/dev/tty.*` 设备名。电子秤优先选用 `/dev/cu.*`。换 USB 口后重新运行 `ports`，核对转接线并更新工位配置引用的环境变量。没有 USB 序列号的转接线也能在本机绑定，此时状态中会省略 `hardware_id`。连接器可将这类端口列为本机候选，交由操作者确认。仅凭型号或端口无法跨工位识别同一台秤。
+
 macOS 安装 Xcode 命令行工具后，先执行 `open-hardware-local build-camera`。命令会从[随包 Swift 源码](../native/uvc.swift)编译到用户目录下的 `~/.open-hardware-protocol/uvc-v2`。macOS 可用 `open-hardware-local cameras` 检查相机。Windows 需从本地采集软件核对 DirectShow 索引。工具不会为枚举设备逐个试拍。
 
 在启动 MCP 的**同一宿主进程环境**里填入真实值。以下是占位符。图形客户端若不继承终端变量，应在其私有启动配置里指定。
@@ -126,6 +128,8 @@ open-hardware --config /path/to/bench.local.json
 - 无匹配机器时保留 `queued`。网关仅保存请求摘要，恢复后需由调用方以**相同请求号、相同参数**再次匹配。查询或重启不会自动补打。发送后回执不明时进入 `review`，按[人工核对流程](protocol.md#结果不确定时)处理。禁止换号猜测重发。
 
 ### 电子秤与扫码器
+
+在 macOS 上使用 PL2303（`067b:2303`）接入 9600 波特的电子秤时，驱动会通过系统标准串口接口设置速率。连续模式在采样前先排出启动时积存的数据。空秤返回 `WAIT_EMPTY`，表示还需放上待称物品才能取得正净重。
 
 `weight_read_v2` 查询示例为 `{"target_id":"scale-1","revision":1,"params":{"max_age_ms":500}}`。单位固定为克的十进制字符串，四位小数表示存储精度。每次有效采样有独立的 `reading_id`。重复读取同一物体会生成新的采样号。
 
