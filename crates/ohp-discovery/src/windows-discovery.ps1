@@ -70,9 +70,18 @@ $devices=@(
   foreach ($d in $present.Values) {
     if ($d.Class -notin 'Camera','Ports') {continue}
     $id=Get-PhysicalDevice $d.InstanceId
-    if ($id) {
+    $port=$null
+    if ($d.Class -eq 'Ports' -and $d.InstanceId -match '^(USB|FTDIBUS)\\') {
+      $key='HKLM:\SYSTEM\CurrentControlSet\Enum\'+$d.InstanceId+'\Device Parameters'
+      $port=(Get-ItemProperty -LiteralPath $key -Name PortName -ErrorAction SilentlyContinue).PortName
+    }
+    if ($id -or $port -match '^COM[0-9]+
+  }
+)
+ConvertTo-Json -InputObject $devices -Compress
+) {
       $kind=if ($d.Class -eq 'Camera') {'camera'} else {'serial'}
-      @{id=$id;model=$d.FriendlyName;queue='';kind=$kind;ready=($d.Status -eq 'OK')}
+      @{id=$id;model=$d.FriendlyName;queue='';port=$port;kind=$kind;ready=($d.Status -eq 'OK')}
     }
   }
 )

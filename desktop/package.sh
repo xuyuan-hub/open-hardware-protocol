@@ -12,6 +12,12 @@ export SOURCE_DATE_EPOCH=1798675200
 app="$temp/Scientex OHP.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 install -m 644 ../LICENSE "$app/Resources/LICENSE-OHP"
+if [[ -n "${OHP_MAC_ZIP:-}" ]]; then
+  # The Mac runner has already built and tested this exact universal application.
+  install -m644 "$OHP_MAC_ZIP" "$temp/Scientex-OHP-macOS.zip"
+  unzip -p "$OHP_MAC_ZIP" 'Scientex OHP.app/Contents/MacOS/scientex-ohp' > "$app/MacOS/scientex-ohp"
+  unzip -p "$OHP_MAC_ZIP" 'Scientex OHP.app/Contents/Info.plist' | grep -F "<key>CFBundleVersion</key><string>$version</string>" >/dev/null
+else
 rustc --edition 2024 mac-fat.rs -o "$temp/universal"
 "$temp/universal" "$target/x86_64-apple-darwin/release/scientex-ohp" \
     "$target/aarch64-apple-darwin/release/scientex-ohp" "$app/MacOS/scientex-ohp"
@@ -35,6 +41,14 @@ if [[ -n "${MAC_SIGN_IDENTITY:-}" ]]; then
   codesign --force --timestamp --options runtime -s "$MAC_SIGN_IDENTITY" "$temp/Scientex OHP.app"
 fi
 (cd "$temp"; zip -q -r -X Scientex-OHP-macOS.zip 'Scientex OHP.app')
+fi
+# 1.2.x launchers enforce this limit before verifying and staging an update.
+[[ $(wc -c < "$app/MacOS/scientex-ohp") -le 16777216 ]] || { echo "Mac update exceeds 16 MiB" >&2; exit 1; }
+LC_ALL=C grep -aF 'managedGateway' "$app/MacOS/scientex-ohp" >/dev/null || { echo "Mac gateway missing" >&2; exit 1; }
+if [[ "${2:-}" = --mac-only ]]; then
+  install -m644 "$temp/Scientex-OHP-macOS.zip" "$out/"
+  exit
+fi
 makensis -V2 "-DVERSION=$version" "-DOUTPUTDIR=$temp" "-DBINDIR=$target/x86_64-pc-windows-gnu/release" setup.nsi
 deb="$temp/deb"
 mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/doc/scientex-ohp"

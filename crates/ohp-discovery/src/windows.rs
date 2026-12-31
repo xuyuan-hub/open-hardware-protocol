@@ -42,6 +42,11 @@ fn parse(out: &[u8]) -> Result<Vec<Device>> {
         ensure!(kind != "label_printer" || !queue.is_empty());
         // An empty PowerShell pipeline can become JSON null, even after a
         // [string] cast. Keep the queue available for manual pairing.
+        let serial = row["port"].as_str().filter(|s| {
+            kind == "serial"
+                && s.strip_prefix("COM")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        });
         let mut dev = match row["id"].as_str().and_then(identity) {
             Some(key) => Device::new(
                 key,
@@ -51,8 +56,20 @@ fn parse(out: &[u8]) -> Result<Vec<Device>> {
                 ready,
             ),
             None if kind == "label_printer" => Device::manual(queue, ready),
-            None => continue,
+            None => {
+                let Some(port) = serial else {
+                    continue;
+                };
+                Device::new(
+                    format!("port:{port}"),
+                    "serial",
+                    row["model"].as_str().unwrap_or("USB 串口"),
+                    "",
+                    ready,
+                )
+            }
         };
+        dev.usb_port = serial.map(str::to_owned);
         if kind == "label_printer"
             && let Some(port) = row["port"].as_str()
         {
@@ -105,6 +122,15 @@ mod tests {
         assert_eq!(found.devices.len(), 2);
         assert!(found.devices.iter().all(|p| p.hardware_id().is_none()));
         assert!(parse(b"bad output").is_err());
+    }
+    #[test]
+    fn com_port_is_visible_without_a_manufacturer_serial() {
+        let rows = json!([{"id":null,"kind":"serial","port":"COM5","ready":true,"model":"USB adapter","queue":""},
+            {"id":null,"kind":"serial","port":"bad","ready":true,"model":"other","queue":""}]);
+        let found = parse(rows.to_string().as_bytes()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].hardware_id().is_none());
+        assert_eq!(found[0].usb_port.as_deref(), Some("COM5"));
     }
     #[test]
     fn duplicate_hardware_never_wins_by_order() {

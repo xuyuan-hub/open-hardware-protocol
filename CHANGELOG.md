@@ -1,5 +1,10 @@
 # 版本记录
 
+## v2.3.2 和 Scientex OHP 桌面客户端 1.3.0
+
+- USB 串口不再因缺少可验证的序列号被忽略。此类端口仅供本机选择，不参与跨电脑匹配。
+- macOS 客户端内置网关与本机工具，沿用同一份签名更新。已配置的工位只需[更换一次启动路径](desktop/README.md#mac-现有工位只需更换一次路径)。
+
 ## v2.3.1 和 Scientex OHP 桌面客户端 1.2.1
 
 - [PR #1](https://github.com/xuyuan-hub/open-hardware-protocol/pull/1) 修复 macOS 下使用 PL2303 转接线、9600 波特率的电子秤可能只返回空字节的问题。连续读取会先清除启动时积存的旧数据，再恢复配置的读取超时。

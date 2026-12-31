@@ -174,6 +174,7 @@ pub enum State {
 pub type Status = Arc<Mutex<State>>;
 pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<String>)> {
     ensure!(device.manual_only() == code.is_some());
+    ensure!(device.manual_only() || device.hardware_id().is_some());
     let agent = format!(
         "relay-{:024x}",
         u128::from_le_bytes(random(16).try_into().unwrap()) >> 32

@@ -63,7 +63,22 @@ pub fn port(name: &str) -> Option<String> {
         })
         .collect();
     let (_, id) = ports.iter().find(|(candidate, _)| candidate == name)?;
-    (ports.iter().filter(|(_, other)| other == id).count() == 1).then(|| id.clone())
+    // macOS publishes both /dev/cu.X and /dev/tty.X for one USB function.
+    let alias = |path: &str| {
+        path.strip_prefix("/dev/cu.")
+            .or_else(|| path.strip_prefix("/dev/tty."))
+            .map(str::to_owned)
+    };
+    ports
+        .iter()
+        .all(|(path, other)| {
+            other != id
+                || path == name
+                || (cfg!(target_os = "macos")
+                    && alias(name).is_some()
+                    && alias(name) == alias(path))
+        })
+        .then(|| id.clone())
 }
 
 #[cfg(test)]

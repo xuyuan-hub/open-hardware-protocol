@@ -10,13 +10,28 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 
 ## 自动更新
 
-客户端 1.2.1 内置 OHP 2.3.1 设备发现库。macOS 的 PL2303 电子秤读取修复在[独立网关](../README.md#快速上手)中，使用串口称重的工位需要单独更新网关。
+客户端 1.3.0 使用 OHP 2.3.2。Mac 安装包同时包含 MCP 网关和本机工具。两者跟随同一客户端更新、校验和切换，无需单独下载。
 
 1.2.0 起，桌面客户端启动时检查新版，运行期间每 6 小时检查一次。网络出错时 30 分钟后重试。1.1.0 及更早版本需要手动升级一次。请等打印结束后退出旧程序，安装并启动新版。打开「发现本机设备」，看到「已开启自动更新」即已生效。
 
 客户端通过 HTTPS 获取校园站的签名清单。程序使用内置公钥验证 Ed25519 签名，按平台选择文件并核对 SHA-256。只接受更高的正式版本。新程序放在当前用户登记目录的 `updates` 子目录，不覆盖系统安装文件。每次启动都会重新验证缓存。
 
-设备选择码有效期间、接入申请待确认、打印任务执行中或还有回执未提交时，客户端会等到空闲再切换。启动器确认新进程能监听本机接口且版本正确后才允许领取任务。启动失败时会跳过该版本并尝试上次可用的程序。断网时可继续使用本机版本。独立 MCP 网关、命令行工位和系统打印驱动由各自的管理员维护。
+设备选择码有效期间、接入申请待确认、打印任务执行中或还有回执未提交时，客户端会等到空闲再切换。启动器确认新进程能监听本机接口且版本正确后才允许领取任务。启动失败时会跳过该版本并尝试上次可用的程序。断网时可继续使用本机版本。系统打印驱动仍由操作系统管理。
+
+### Mac 现有工位只需更换一次路径
+
+打开客户端，等「发现本机设备」显示「MCP 网关随客户端更新」。在终端运行以下命令，第一行检查版本，第二行复制网关的绝对路径。
+
+```sh
+"$HOME/.scientex-hardware/ohp/bin/open-hardware" --version
+printf '%s' "$HOME/.scientex-hardware/ohp/bin/open-hardware" | pbcopy
+```
+
+把 MCP 配置里的 `command` 换成复制的路径。命令行打印工位使用同一路径作为 `--gateway`。保留原有参数、环境变量、配置文件和任务记录，等当前工作完成后重新连接一次。请保留上面的固定路径，不要将链接展开为以 `.mcp-` 开头的目录。原来单独安装的程序不会被覆盖。
+
+让 Scientex OHP 保持运行即可接收更新，也可将它加入 Mac 的登录项。客户端先检查两个程序的版本和网关的离线配置，再同时切换。正在使用的会话继续运行，新会话加载更新后的网关。没有网络时，可使用上次已安装的版本。
+
+运行 `"$HOME/.scientex-hardware/ohp/bin/open-hardware-local" discover` 可核对本机设备。没有可靠 USB 序列号的电子秤转接线也会列出系统端口。本机端口可用于工位配置，不能证明换电脑后还是同一台设备。
 
 ## 网页接口
 
@@ -24,17 +39,31 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 
 | 接口 | 用途和响应 |
 | --- | --- |
-| `POST /v1/discover` | 返回可唯一识别的设备。可选的 `manualUsb` 是需手动连接的 USB 队列数量。 |
+| `POST /v1/discover` | `devices` 为可申请接入的设备。`localSerial` 只列出本机端口，不发放接入令牌。可选的 `manualUsb` 是需手动连接的 USB 队列数量。 |
 | `POST /v1/printers` | 返回需要手动配对的打印队列。 |
 | `POST /v1/connect/{token}` | 重新核对选中设备。自动接入返回 `ticket`，浏览器登录后提交申请。手动配对须加 `X-OHP-Pair` 一次性码，成功返回 `{"paired":true}`。 |
 
-列表包含客户端版本 `version`、发现库版本 `ohpVersion`、自动更新状态 `autoUpdate` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
+列表包含客户端版本 `version`、发现库版本 `ohpVersion`、自动更新状态 `autoUpdate` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`，串口可有 `serialPort`。`managedGateway` 表示客户端已安装并管理两个网关命令。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
 
 ## 接入和打印
 
 [客户端](src/relay.rs)使用系统 curl 向校园站的 `/inventory/api/v1/hardware/v2/` 发起 HTTPS 请求。每个设备使用独立工位凭据。`register` 提交所选设备，`poll` 报告实际连接，`receipt` 返回打印结果。服务器负责申请人身份、管理员审批、设备编号和派单。十分钟内未确认的申请会失效，授权前不能领任务。
 
 登记保存在当前用户的 `.scientex-hardware/ohp` 或 Windows 的 `%LOCALAPPDATA%\Scientex\OHP`。请勿复制该目录。重启客户端后自动恢复已确认的连接。提交打印前重新检查设备、纸型和文件摘要，重连时优先补送待确认的回执。遇到未知结果请先检查系统队列和实际出纸。
+
+## macOS 构建
+
+在 Mac 上用稳定版 Rust 安装两个目标后执行以下命令。每个架构嵌入对应的命令。合并前的切片和更新包均在同一构建目录。
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash desktop/build-macos.sh aarch64
+bash desktop/build-macos.sh x86_64
+mkdir -p dist
+CARGO_TARGET_DIR="$PWD/target/mac-desktop" bash desktop/package.sh "$PWD/dist" --mac-only
+```
+
+跨平台发布时设置 `OHP_MAC_ZIP` 为已验证的 Mac 安装包绝对路径。打包程序会校验版本、网关标记和旧启动器的 16 MiB 下载上限。
 
 ## 独立构建
 
@@ -62,4 +91,4 @@ bash package.sh dist
 
 每次向用户分发新的 OHP 发现库时，同时递增 `desktop/Cargo.toml` 中的客户端版本并更新锁文件。完成四个目标的构建和测试后，在发布机上设置 `OHP_UPDATE_SIGNING_KEY`，指向仓库以外的 Ed25519 私钥文件。使用 OpenSSL 3 和上述打包命令生成安装包及 `dist/ohp/`。私钥必须匹配 `update-key.b64`，缺省时仅生成安装包。妥善备份签名密钥，禁止将其提交到仓库或部署到下载目录。
 
-核对签名和安装包中的可执行文件，先发布三个平台的版本文件，再发布 `stable.json`，也可以将整套文件原子发布到校园站 `/inventory/downloads/`。客户端从 `ohp/stable.json` 读取清单。已发布的版本号不得复用。修复故障版本时发布更高版本并验证自动切换。独立网关的版本标签不会触发桌面更新。
+核对签名和安装包中的可执行文件，先发布三个平台的版本文件，再发布 `stable.json`，也可以将整套文件原子发布到校园站 `/inventory/downloads/`。客户端从 `ohp/stable.json` 读取清单。已发布的版本号不得复用。修复故障版本时发布更高版本并验证自动切换。Mac 网关和桌面端必须一起构建和签名发布。

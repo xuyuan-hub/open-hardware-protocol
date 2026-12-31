@@ -1,4 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(all(unix, feature = "bundled-mcp"))]
+mod gateway;
 mod host;
 use ohp_discovery::Inventory;
 #[cfg(windows)]
@@ -39,6 +41,10 @@ impl Local {
         self.selected
             .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(300));
         let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":true,"devices":[]});
+        #[cfg(all(unix, feature = "bundled-mcp"))]
+        {
+            reply["managedGateway"] = json!(true);
+        }
         let Ok(inventory) = scan else {
             reply["issue"] = json!("scan_failed");
             return reply;
@@ -47,6 +53,7 @@ impl Local {
             reply["issue"] = json!("identity_conflict");
         }
         let mut manual_usb = 0;
+        let mut local_serial = Vec::new();
         let mut items = Vec::new();
         for device in inventory.devices {
             if device.manual_only() != manual {
@@ -56,7 +63,16 @@ impl Local {
                 continue;
             }
             let mut entry = host::descriptor(&device);
-            if let Some(port) = device.usb_port {
+            if device.kind == "serial" {
+                if let Some(port) = device.usb_port.as_deref() {
+                    entry["serialPort"] = json!(port);
+                }
+                if device.hardware_id().is_none() {
+                    // Local port labels are not transferable identities or pairing tokens.
+                    local_serial.push(entry);
+                    continue;
+                }
+            } else if let Some(port) = device.usb_port {
                 entry["port"] = json!(port);
             }
             let token = relay::token();
@@ -64,6 +80,9 @@ impl Local {
             entry["connected"] = json!(matches!(self.state(&device.id), State::Connected));
             self.selected.insert(token, (device.id, Instant::now()));
             items.push(entry);
+        }
+        if !local_serial.is_empty() {
+            reply["localSerial"] = json!(local_serial);
         }
         if manual_usb > 0 {
             reply["manualUsb"] = json!(manual_usb);
@@ -212,7 +231,7 @@ fn main() -> Result<()> {
     }
     let listener = TcpListener::bind(HOST)?;
     let entries = std::fs::read_dir(&root)?;
-    update::ready(&std::env::args().nth(2).context("version")?)?;
+    update::ready(&std::env::args().nth(2).context("version")?, &root)?;
     let mut local = Local::default();
     for f in entries.flatten() {
         if f.path().extension().is_some_and(|ext| ext == "json")
@@ -272,6 +291,35 @@ mod tests {
             json!([])
         );
     }
+    #[test]
+    fn unidentified_serial_is_visible_without_a_registration_token() {
+        let mut local = Local::default();
+        let mut port = Device::new(
+            "port:/dev/cu.usbserial-140".into(),
+            "serial",
+            "PL2303",
+            "",
+            true,
+        );
+        port.usb_port = Some("/dev/cu.usbserial-140".into());
+        let reply = local.listing(false, Ok(Inventory::new(vec![port.clone()])));
+        assert_eq!(
+            reply["localSerial"][0]["serialPort"],
+            "/dev/cu.usbserial-140"
+        );
+        assert!(reply["localSerial"][0].get("token").is_none());
+        assert!(local.selected.is_empty());
+        assert_eq!(reply["devices"], json!([]));
+        let manual = local.listing(true, Ok(Inventory::new(vec![port.clone()])));
+        assert_eq!(manual["devices"], json!([]));
+        assert!(manual.get("localSerial").is_none());
+        port.id = identity::usb(0x067b, 0x2303, "ZX-1902").unwrap();
+        let found = local.listing(false, Ok(Inventory::new(vec![port])));
+        assert!(found["devices"][0]["token"].is_string());
+        assert_eq!(found["devices"][0]["serialPort"], "/dev/cu.usbserial-140");
+        assert!(found.get("localSerial").is_none());
+    }
+
     #[test]
     fn manual_queue_is_only_returned_to_the_pairing_dialog() {
         let mut local = Local::default();

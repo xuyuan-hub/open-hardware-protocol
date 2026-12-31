@@ -1,6 +1,6 @@
 # Open Hardware Protocol 2.0
 
-**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.1`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
+**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.2`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
 本协议定义设备对调用方提供什么信息、参数如何校验、动作如何追踪。参考网关使用 [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 暴露这些能力。设备端保留自己的通信协议。
 
@@ -22,6 +22,8 @@
 ### 跨工位硬件标识
 
 `read_device_status` 在现场能唯一识别 USB 设备时返回可选的 `details.hardware_id`。它随实物移动。换工位或系统队列后，调用方可用它查找原记录。仍使用 `target_id` 指定动作目标。设备池没有实体标识。缺失、重复或冲突时不得凭型号、端口、工位或队列名自动匹配。
+
+本机发现与身份核对分开。发现 USB 串口时即使序列号为空，也应返回端口并将 `hardware_id` 留空。端口和型号不得用于跨电脑认领。MCP 仍只向调用者公开已配置并允许使用的设备。
 
 USB v1 的格式为 `ohp:usb:v1:` 加 64 位小写十六进制 SHA-256 摘要。摘要输入按顺序拼接以下字节，末尾无换行。
 

@@ -118,6 +118,84 @@ fn devices() -> Result<Vec<Usb>> {
     }
     Ok(out)
 }
+// Some adapters (including PL2303) have no usable USB serial number.
+// Only expose callout nodes. A port is never a portable hardware ID.
+type Adapter<'a> = (u16, u16, Option<&'a str>, Option<&'a str>);
+fn unix_serial(path: &str, adapter: Option<Adapter<'_>>) -> Option<Device> {
+    let port = path.strip_prefix("/dev/")?;
+    if !(port.starts_with("cu.") || port.starts_with("ttyUSB") || port.starts_with("ttyACM")) {
+        return None;
+    }
+    if port.len() > 100
+        || !port
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return None;
+    }
+    let (id, model) = match adapter {
+        Some((vid, pid, serial, model)) => {
+            let description = if (vid, pid) == (0x067b, 0x2303) {
+                "PL2303 USB 转串口"
+            } else {
+                model.filter(|s| !s.trim().is_empty()).unwrap_or("USB 串口")
+            };
+            (serial.and_then(|sn| usb(vid, pid, sn)), description)
+        }
+        // Some macOS drivers expose the port but no USB parent to IOKit.
+        None if ["cu.usbserial", "cu.usbmodem", "ttyUSB", "ttyACM"]
+            .iter()
+            .any(|p| port.starts_with(p)) =>
+        {
+            (None, "USB 串口")
+        }
+        None => return None,
+    };
+    let mut device = Device::new(
+        id.unwrap_or_else(|| format!("port:{path}")),
+        "serial",
+        model,
+        "",
+        true,
+    );
+    device.usb_port = Some(path.to_owned());
+    Some(device)
+}
+
+fn serial_devices() -> Result<Vec<Device>> {
+    let mut devices = Vec::new();
+    let ports = serialport::available_ports();
+    for port in ports.as_deref().unwrap_or_default() {
+        let adapter = match &port.port_type {
+            serialport::SerialPortType::UsbPort(info) => Some((
+                info.vid,
+                info.pid,
+                info.serial_number.as_deref(),
+                info.product.as_deref(),
+            )),
+            _ => None,
+        };
+        if let Some(device) = unix_serial(&port.port_name, adapter) {
+            devices.push(device);
+        }
+    }
+    // Some drivers expose a device node without an IOKit USB parent.
+    // Listing device names does not open, claim or change a port.
+    for node in std::fs::read_dir("/dev")?.flatten() {
+        let path = node.path();
+        if let Some(path) = path.to_str()
+            && let Some(device) = unix_serial(path, None)
+            && !devices.iter().any(|d| d.usb_port.as_deref() == Some(path))
+        {
+            devices.push(device);
+        }
+    }
+    if devices.is_empty() {
+        ports?;
+    }
+    Ok(devices)
+}
+
 fn decode(raw: &str) -> Option<String> {
     let mut iter = raw.bytes();
     let mut bytes = vec![];
@@ -197,7 +275,12 @@ fn printer(queue: &str, uri: &str, options: &str, connected: &[Usb]) -> Option<D
     ))
 }
 pub fn scan() -> Result<Vec<Device>> {
-    let attached = devices()?;
+    let ports = serial_devices();
+    let attached = match devices() {
+        Ok(usb) => usb,
+        Err(_) if ports.as_ref().is_ok_and(|ports| !ports.is_empty()) => Vec::new(),
+        Err(e) => return Err(e),
+    };
     let mut out = vec![];
     let queues = run(Command::new("/usr/bin/lpstat").arg("-v")).unwrap_or_default();
     for line in String::from_utf8_lossy(&queues).lines() {
@@ -232,20 +315,66 @@ pub fn scan() -> Result<Vec<Device>> {
             out.push(device)
         }
     }
+    let ports = match ports {
+        Ok(ports) => ports,
+        Err(_) if !attached.is_empty() || !out.is_empty() => Vec::new(),
+        Err(e) => return Err(e),
+    };
     for dev in attached {
         if dev.classes.contains(&7) {
             continue;
         }
         if let Some(k) = dev.classes.iter().find_map(|&i| kind(i, &dev.model)) {
+            if k == "serial" && ports.iter().any(|port| port.id == dev.id) {
+                continue;
+            }
             out.push(Device::new(dev.id, k, &dev.model, "", true))
         }
     }
+    out.extend(ports);
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mac_callout_is_visible_without_inventing_a_usb_identity() {
+        let port = "/dev/cu.usbserial-140";
+        for sn in [None, Some(""), Some("000000")] {
+            let d = unix_serial(port, Some((0x067b, 0x2303, sn, None))).unwrap();
+            assert_eq!(d.kind, "serial");
+            assert!(d.model.contains("PL2303"));
+            assert_eq!(d.usb_port.as_deref(), Some(port));
+            assert!(d.hardware_id().is_none());
+            assert!(!d.manual_only());
+        }
+        assert!(unix_serial(port, None).unwrap().hardware_id().is_none());
+        for other in [
+            "/dev/tty.usbserial-140",
+            "/dev/cu.Bluetooth-Incoming-Port",
+            "/dev/cu.usbserial/../x",
+        ] {
+            assert!(unix_serial(other, None).is_none());
+        }
+        let usb = Some((0x067b, 0x2303, Some("ZX-1902"), None));
+        let a = unix_serial(port, usb).unwrap();
+        let b = unix_serial("/dev/cu.usbserial-210", usb).unwrap();
+        assert!(a.hardware_id().is_some());
+        assert_eq!(a.hardware_id(), b.hardware_id());
+        assert!(unix_serial("/dev/tty.usbserial-140", usb).is_none());
+    }
+
+    #[test]
+    fn serial_adapters_are_discovered_by_port_independently_of_model_and_serial_number() {
+        for path in ["/dev/ttyACM1", "/dev/ttyUSB2", "/dev/cu.vendor-interface"] {
+            let d = unix_serial(path, Some((1, 3, None, Some("Other adapter")))).unwrap();
+            assert_eq!(d.model, "Other adapter");
+            assert_eq!(d.usb_port.as_deref(), Some(path));
+            assert!(d.hardware_id().is_none());
+        }
+        assert!(unix_serial("/dev/cu.Bluetooth-Incoming-Port", None).is_none());
+    }
     #[test]
     fn queues_without_serial_require_pairing() {
         let uri = "usb://example";

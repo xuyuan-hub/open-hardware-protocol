@@ -302,8 +302,10 @@ pub fn launch(root: &Path, mut show: bool) -> Result<()> {
     }
 }
 
-pub fn ready(expected: &str) -> Result<()> {
+pub fn ready(expected: &str, _root: &Path) -> Result<()> {
     ensure!(expected == env!("CARGO_PKG_VERSION"));
+    #[cfg(all(unix, feature = "bundled-mcp"))]
+    crate::gateway::activate(_root)?;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(b"R")?;
     stdout.flush()?;
