@@ -1,13 +1,14 @@
 name: Mac client with the OHP gateway
 on:
   push:
-    branches: ['release/desktop-v1.4.1']
+    branches: ['release/desktop-v1.5.0']
 permissions:
   contents: read
+env:
+  OHP_DISTRIBUTION: ${{ github.workspace }}/desktop/distributions/scientex.json
 
 jobs:
   build:
-    needs: windows-discovery
     if: github.repository == 'xuyuan-hub/open-hardware-protocol'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -48,6 +49,7 @@ jobs:
         run: |
           ./crates/ohp-discovery/tests/windows-discovery.ps1
           ./.github/test-windows-discovery.ps1
+          ./.github/test-windows-startup.ps1
       - name: Test the native Windows desktop and discovery library
         run: |
           cargo +stable test --locked -p ohp-discovery --features serial-ports
@@ -87,7 +89,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create desktop-v1.4.1 --target "$GITHUB_SHA" --latest=false \
-            --title "Scientex OHP 1.4.1 · macOS" \
-            --notes-file .github/desktop-1.4.1.md \
+          gh release create desktop-v1.5.0 --target "$GITHUB_SHA" --latest=false \
+            --title "Scientex OHP 1.5.0 · macOS" \
+            --notes-file .github/desktop-1.5.0.md \
             dist/Scientex-OHP-macOS.zip dist/SHA256SUMS

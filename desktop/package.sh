@@ -33,7 +33,7 @@ cat > "$app/Info.plist" <<EOF
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
-<key>NSLocalNetworkUsageDescription</key><string>允许 Scientex 网页连接本机 OHP。</string>
+<key>NSLocalNetworkUsageDescription</key><string>允许所选平台的网页连接本机 OHP。</string>
 </dict></plist>
 EOF
 # Use the CI signing identity when available on a macOS packaging host.
@@ -71,11 +71,27 @@ cat > "$deb/usr/share/applications/scientex-ohp.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Scientex OHP
+Comment=Device service, connection and automatic startup settings
 Exec=/usr/bin/scientex-ohp
 Icon=printer
 Terminal=false
 Categories=Utility;
 EOF
+cat > "$deb/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -eu
+unit=/etc/systemd/system/ohp-desktop.service
+case "$1" in
+  remove|purge)
+    if [ -f "$unit" ] && [ ! -L "$unit" ] && grep -Fq '/.scientex-hardware/ohp/startup/ohp" --background' "$unit"; then
+      systemctl disable ohp-desktop.service
+      rm "$unit"
+      systemctl daemon-reload
+    fi
+    ;;
+esac
+EOF
+chmod 755 "$deb/DEBIAN/postrm"
 dpkg-deb --root-owner-group --build "$deb" "$temp/scientex-ohp-amd64.deb"
 install -m 644 "$temp/Scientex-OHP-Setup-x64.exe" "$temp/Scientex-OHP-macOS.zip" "$temp/scientex-ohp-amd64.deb" "$out/"
 

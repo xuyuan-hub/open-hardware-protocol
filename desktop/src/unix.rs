@@ -25,14 +25,8 @@ pub fn print(device: &Device, pdf: &[u8], rid: &str, width: f64, height: f64) ->
         height * 72. / 25.4
     );
     let mut lp = command("/usr/bin/lp");
-    lp.env("LC_ALL", "C").args([
-        "-d",
-        &device.queue,
-        "-n",
-        "1",
-        "-t",
-        &format!("Scientex {rid}"),
-    ]);
+    lp.env("LC_ALL", "C")
+        .args(["-d", &device.queue, "-n", "1", "-t", &format!("OHP {rid}")]);
     for opt in [
         &format!("media={size}"),
         &format!("PageSize={size}"),

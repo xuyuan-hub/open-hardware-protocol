@@ -1,7 +1,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod connection;
 #[cfg(all(unix, feature = "bundled-mcp"))]
 mod gateway;
 mod host;
+mod service;
+mod settings;
+use connection::{Connections, DISTRIBUTION, Endpoint};
 use ohp_discovery::Inventory;
 #[cfg(windows)]
 #[path = "windows.rs"]
@@ -22,11 +26,11 @@ use std::{
     time::{Duration, Instant},
 };
 const HOST: &str = "127.0.0.1:18764";
-const PAGE: &str = "https://tslab.sjtu.edu.cn/inventory/lab?tab=devices&detect=1";
-const ORIGINS: [&str; 2] = ["https://tslab.sjtu.edu.cn", "https://scientex.cn"];
+const LOOPBACK: &str = "http://127.0.0.1:18764";
 
 #[derive(Default)]
 struct Local {
+    server: Option<Endpoint>,
     selected: HashMap<String, (String, Instant)>,
     workers: HashMap<String, Status>,
 }
@@ -44,7 +48,7 @@ impl Local {
     fn discovery_reply(&mut self, manual: bool, scan: Result<(Inventory, Vec<String>)>) -> Value {
         self.selected
             .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(300));
-        let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":true,"devices":[]});
+        let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":DISTRIBUTION.updates.is_some() && self.server.is_some(),"devices":[]});
         #[cfg(all(unix, feature = "bundled-mcp"))]
         {
             reply["managedGateway"] = json!(true);
@@ -137,15 +141,16 @@ impl Local {
             .into_iter()
             .find(|d| relay::selector(d).as_deref() == Some(id.as_str()))
             .context("disconnected")?;
-        let root = relay::directory()?;
-        let (registration, ticket) = relay::request(&dev, code)?;
+        let server = self.server.as_ref().context("no platform selected")?;
+        let root = server.directory(&relay::directory()?);
+        let (registration, ticket) = relay::request(server, &dev, code)?;
         let state = Status::default();
         *state.lock().unwrap() = match &ticket {
             Some(v) => State::Pending(v.clone(), Instant::now()),
-            None => State::Connected,
+            None => State::Unknown,
         };
         self.workers.insert(id, state.clone());
-        relay::spawn(&root, registration, state);
+        relay::spawn(server, &root, registration, state);
         Ok(match ticket {
             Some(v) => json!({"ticket":v}),
             None => json!({"paired":true}),
@@ -153,7 +158,10 @@ impl Local {
     }
 }
 
-fn parse(request: &str) -> Result<(&str, &str, &str, Option<&str>)> {
+fn parse<'a>(
+    request: &'a str,
+    origins: &[&str],
+) -> Result<(&'a str, &'a str, &'a str, Option<&'a str>)> {
     let mut lines = request.split("\r\n");
     let mut first = lines.next().context("request")?.split_ascii_whitespace();
     let method = first.next().context("method")?;
@@ -166,7 +174,7 @@ fn parse(request: &str) -> Result<(&str, &str, &str, Option<&str>)> {
     ensure!(
         (method == "GET" && path == "/")
             || (method != "GET"
-                && (matches!(path, "/v1/discover" | "/v1/printers")
+                && (matches!(path, "/v1/discover" | "/v1/printers" | "/v1/open-settings")
                     || path
                         .strip_prefix("/v1/connect/")
                         .is_some_and(|v| v.len() == 32
@@ -187,9 +195,24 @@ fn parse(request: &str) -> Result<(&str, &str, &str, Option<&str>)> {
         return Ok((method, path, "", None));
     }
     let origin = *fields.get("origin").context("origin")?;
-    ensure!(ORIGINS.contains(&origin) || origin == "http://127.0.0.1:18764");
+    ensure!(origins.contains(&origin) || origin == LOOPBACK);
     if method == "POST" {
-        ensure!(fields.get("x-scientex-ohp") == Some(&"1"))
+        ensure!(
+            fields.get("x-ohp") == Some(&"1")
+                || DISTRIBUTION
+                    .compat_header
+                    .as_ref()
+                    .is_some_and(|k| fields.get(k) == Some(&"1"))
+        )
+    }
+    if path == "/v1/open-settings" {
+        ensure!(origin == LOOPBACK && !fields.contains_key("x-ohp-origin"));
+    } else if origin == LOOPBACK {
+        if let Some(forwarded) = fields.get("x-ohp-origin") {
+            ensure!(origins.contains(forwarded));
+        } else {
+            ensure!(path == "/v1/discover");
+        }
     }
     let code = fields.get("x-ohp-pair").copied();
     if let Some(s) = code {
@@ -211,7 +234,13 @@ fn handle(mut stream: TcpStream, local: &mut Local) -> Result<()> {
         ensure!(read > 0);
         len += read;
     }
-    let Ok((method, path, origin, code)) = parse(std::str::from_utf8(&bytes[..len])?) else {
+    let origins = local
+        .server
+        .as_ref()
+        .map(Endpoint::origins)
+        .unwrap_or_default();
+    let Ok((method, path, origin, code)) = parse(std::str::from_utf8(&bytes[..len])?, &origins)
+    else {
         stream.write_all(
             b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
         )?;
@@ -219,7 +248,9 @@ fn handle(mut stream: TcpStream, local: &mut Local) -> Result<()> {
     };
     if method == "GET" {
         let nonce = relay::token();
-        let body = include_str!("bridge.html").replace("NONCE", &nonce);
+        let body = include_str!("bridge.html")
+            .replace("NONCE", &nonce)
+            .replace("TRUSTED_ORIGINS", &serde_json::to_string(&origins)?);
         write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -229,15 +260,22 @@ fn handle(mut stream: TcpStream, local: &mut Local) -> Result<()> {
     }
     let (status, body) = if method == "OPTIONS" {
         ("204 No Content", String::new())
+    } else if path == "/v1/open-settings" {
+        // The interactive browser, never the bridge caller, gets the session link.
+        std::process::Command::new(std::env::current_exe()?)
+            .arg("--settings")
+            .spawn()?;
+        ("200 OK", "{}".into())
     } else {
         match local.request(path, code) {
             Ok(v) => ("200 OK", v.to_string()),
             Err(_) => ("409 Conflict", "{}".into()),
         }
     };
+    let compatibility = DISTRIBUTION.compat_header.as_deref().unwrap_or("X-OHP");
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: X-Scientex-OHP, X-OHP-Pair\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: X-OHP, X-OHP-Pair, {compatibility}\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())
@@ -253,21 +291,40 @@ fn main() -> Result<()> {
             return Ok(());
         }
         Some("--worker") => (),
-        other => return update::launch(&updates, other != Some("--background")),
+        Some("--settings") => return settings::open(&root),
+        Some("--enable-autostart") => return service::configure(&root, true),
+        Some("--disable-autostart") => return service::configure(&root, false),
+        Some("--background") => return update::launch(&updates, false),
+        None => return update::launch(&updates, true),
+        _ => anyhow::bail!(
+            "OHP [--settings|--background|--enable-autostart|--disable-autostart|--version]"
+        ),
     }
     let listener = TcpListener::bind(HOST)?;
-    let entries = std::fs::read_dir(&root)?;
+    // Invalid preferences must never silently reconnect a previous account.
+    let server = Connections::load(&root).ok().and_then(|c| c.active);
+    let dir = server
+        .as_ref()
+        .map(|s| s.directory(&root))
+        .unwrap_or_else(|| root.join("offline"));
+    std::fs::create_dir_all(&dir)?;
+    let entries = std::fs::read_dir(&dir)?;
     update::ready(&std::env::args().nth(2).context("version")?, &root)?;
-    let mut local = Local::default();
+    let mut local = Local {
+        server: server.clone(),
+        ..Local::default()
+    };
     for f in entries.flatten() {
         if f.path().extension().is_some_and(|ext| ext == "json")
-            && let Ok((key, state)) = relay::resume(&f.path())
+            && let Some(active) = &server
+            && let Ok((key, state)) = relay::resume(active, &f.path())
         {
             local.workers.insert(key, state);
         }
     }
     let local = std::sync::Arc::new(std::sync::Mutex::new(local));
-    update::monitor(root, local.clone());
+    let _ = relay::write(&root.join("running.conf"), &json!(server));
+    update::monitor(root, dir, server, local.clone());
     for stream in listener.incoming().flatten() {
         let _ = handle(stream, &mut local.lock().unwrap());
     }
@@ -472,28 +529,37 @@ mod tests {
 
     #[test]
     fn local_cors_and_no_untrusted_sites() {
+        const ORIGINS: [&str; 1] = ["https://lab.example"];
+        fn parse(text: &str) -> Result<(&str, &str, &str, Option<&str>)> {
+            super::parse(text, &ORIGINS)
+        }
         let text = format!(
-            "POST /v1/discover HTTP/1.1\r\nHost: {HOST}\r\nOrigin: {}\r\nX-Scientex-OHP: 1\r\n\r\n",
+            "POST /v1/discover HTTP/1.1\r\nHost: {HOST}\r\nOrigin: {}\r\nX-OHP: 1\r\n\r\n",
             ORIGINS[0]
         );
         assert!(parse(&text).is_ok());
-        let pair = text.replace(
-            "X-Scientex-OHP: 1",
-            "X-Scientex-OHP: 1\r\nX-OHP-Pair: 0123456789ABCDEF",
-        );
+        let pair = text.replace("X-OHP: 1", "X-OHP: 1\r\nX-OHP-Pair: 0123456789ABCDEF");
         assert!(parse(&pair).is_err());
         let command = pair.replace("discover", &format!("connect/{}", relay::token()));
         assert!(parse(&command).is_ok());
         assert!(parse(&command.replace("ABCDEF", "!")).is_err());
         assert!(parse(&format!("GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n")).is_ok());
         assert!(parse(&text.replace(ORIGINS[0], "http://127.0.0.1:18764")).is_ok());
+        let open = text.replace("/v1/discover", "/v1/open-settings");
+        assert!(parse(&open).is_err());
+        assert!(parse(&open.replace(ORIGINS[0], LOOPBACK)).is_ok());
+        let stale = text.replace(ORIGINS[0], LOOPBACK).replace(
+            "X-OHP: 1",
+            "X-OHP: 1\r\nX-OHP-Origin: https://stale.example",
+        );
+        assert!(parse(&stale).is_err());
         assert!(parse(&text.replace("/v1/discover", "/")).is_err());
         for wrong in [
             text.replace("POST", "GET"),
             text.replace(HOST, "another.example"),
             text.replace("OHP: 1", "OHP: 0"),
             text.replace(ORIGINS[0], "null"),
-            text.replace(ORIGINS[0], "https://tslab.sjtu.edu.cn.example.org"),
+            text.replace(ORIGINS[0], "https://lab.example.evil.org"),
         ] {
             assert!(parse(&wrong).is_err())
         }

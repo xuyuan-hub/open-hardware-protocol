@@ -1,0 +1,13 @@
+{
+  "name": "Scientex OHP",
+  "windowsData": "Scientex\\OHP",
+  "unixData": ".scientex-hardware/ohp",
+  "platform": {
+    "page": "https://tslab.sjtu.edu.cn/inventory/lab?tab=devices&detect=1",
+    "api": "/inventory/api/v1/hardware/v2"
+  },
+  "aliases": ["https://scientex.cn"],
+  "compatHeader": "x-scientex-ohp",
+  "legacyRegistration": true,
+  "updates": "https://tslab.sjtu.edu.cn/inventory/downloads/ohp"
+}

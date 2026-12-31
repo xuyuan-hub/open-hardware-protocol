@@ -1,6 +1,10 @@
 //! The installer stays in place. Cache only signed, platform-specific releases in
 //! the user's private directory. The installed launcher also works offline.
-use crate::{HOST, Local, host, relay};
+use crate::{
+    HOST, Local,
+    connection::{Connections, DISTRIBUTION, Endpoint},
+    host, relay,
+};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -18,15 +22,14 @@ use std::{
     time::Duration,
 };
 
-const URL: &str = "https://tslab.sjtu.edu.cn/inventory/downloads/ohp";
 const KEY: &str = include_str!("../update-key.b64");
 const RESTART: i32 = 42;
 const MANIFEST_LIMIT: usize = 8192;
 const BINARY_LIMIT: usize = 16 * 1024 * 1024;
 const EXE: &str = if cfg!(windows) {
-    "scientex-ohp.exe"
+    concat!(env!("CARGO_PKG_NAME"), ".exe")
 } else {
-    "scientex-ohp"
+    env!("CARGO_PKG_NAME")
 };
 const TARGET: &str = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
     "windows-x64"
@@ -63,7 +66,7 @@ impl Release {
         let verifier = VerifyingKey::from_bytes(public.as_slice().try_into()?)?;
         verifier.verify_strict(&payload, &Signature::from_slice(&decode("signature")?)?)?;
         let data: Value = serde_json::from_slice(&payload)?;
-        ensure!(data["product"] == "scientex-ohp");
+        ensure!(data["product"] == env!("CARGO_PKG_NAME"));
         let digest = data["files"][TARGET].as_str().context("platform")?;
         ensure!(digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()));
         Ok(Self {
@@ -95,6 +98,7 @@ fn cached(dir: &Path, key: &str) -> Result<Release> {
 
 fn fetch(file: &str, limit: usize) -> Result<Vec<u8>> {
     // Fixed HTTPS origin, no redirects, per-user curl configuration or credentials.
+    let url = DISTRIBUTION.updates.as_deref().context("no update feed")?;
     let mut command = host::command(host::CURL);
     let mut child = command
         .args([
@@ -110,7 +114,7 @@ fn fetch(file: &str, limit: usize) -> Result<Vec<u8>> {
             &limit.to_string(),
             "-H",
             "Cache-Control: no-cache",
-            &format!("{URL}/{file}"),
+            &format!("{url}/{file}"),
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -155,7 +159,7 @@ fn check(
         }
         fs::remove_dir(&dir)?;
     }
-    let path = format!("scientex-ohp-{}-{TARGET}.bin", next.version);
+    let path = format!("{}-{}-{TARGET}.bin", env!("CARGO_PKG_NAME"), next.version);
     let binary = download(&path, BINARY_LIMIT)?;
     next.verify(&binary)?;
     let tmp = root.join(format!(".stage-{}", relay::token()));
@@ -212,7 +216,10 @@ pub fn version(root: &Path) -> String {
                 ohp_discovery::VERSION.into(),
             )
         });
-    format!("Scientex OHP {client} · OHP {ohp}")
+    format!(
+        "{} {client} · OHP {ohp}",
+        DISTRIBUTION.name.as_deref().unwrap_or("OHP Desktop")
+    )
 }
 
 // Test binding and the actual version before allowing a replacement to open
@@ -259,9 +266,8 @@ pub fn launch(root: &Path, mut show: bool) -> Result<()> {
         .truncate(false)
         .open(root.join("instance.lock"))?;
     if lock.try_lock().is_err() || TcpListener::bind(HOST).is_err() {
-        // Opening an already-running application still takes the user to the page.
         if show {
-            crate::platform::open(crate::PAGE);
+            return crate::settings::open(root.parent().context("application directory")?);
         }
         return Ok(());
     }
@@ -278,7 +284,9 @@ pub fn launch(root: &Path, mut show: bool) -> Result<()> {
             match start(&path, &version) {
                 Ok(mut child) => {
                     if show {
-                        crate::platform::open(crate::PAGE);
+                        // The settings process belongs to the interactive user. Boot
+                        // workers never open a browser, even when the service restarts.
+                        let _ = Command::new(&path).arg("--settings").spawn();
                         show = false;
                     }
                     prune(root, &releases);
@@ -326,12 +334,7 @@ fn idle(local: &Local, directory: &Path) -> Result<bool> {
         .selected
         .values()
         .any(|(_, t)| t.elapsed() < Duration::from_secs(300))
-        || local.workers.values().any(|state| {
-            !matches!(
-                *state.lock().unwrap(),
-                relay::State::Connected | relay::State::Ended
-            )
-        })
+        || !switch_safe(local)
     {
         return Ok(false);
     }
@@ -356,8 +359,42 @@ fn when_idle(directory: &Path, local: &Mutex<Local>, switch: impl FnOnce()) {
     }
 }
 
-pub fn monitor(directory: PathBuf, local: Arc<Mutex<Local>>) {
-    let root = directory.join("updates");
+fn switch_safe(local: &Local) -> bool {
+    local.workers.values().all(|state| {
+        matches!(
+            *state.lock().unwrap(),
+            relay::State::Connected | relay::State::Ended
+        )
+    })
+}
+
+pub fn monitor(
+    home: PathBuf,
+    directory: PathBuf,
+    server: Option<Endpoint>,
+    local: Arc<Mutex<Local>>,
+) {
+    let root = home.join("updates");
+    let settings = local.clone();
+    let connected = server.is_some();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            if Connections::load(&home).ok().and_then(|c| c.active) != server {
+                // Pause the old server before the new one starts. Never switch
+                // in the middle of polling, printing, saving or confirming a job.
+                // A saved receipt stays in its own platform directory until return.
+                let state = settings.lock().unwrap();
+                if switch_safe(&state) {
+                    let _guard = relay::ACTIVITY.write().unwrap();
+                    std::process::exit(RESTART)
+                }
+            }
+        }
+    });
+    if !connected || DISTRIBUTION.updates.is_none() {
+        return;
+    }
     thread::spawn(move || {
         loop {
             match check(&root, &base(), KEY, fetch) {

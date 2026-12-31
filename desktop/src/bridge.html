@@ -2,22 +2,22 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scientex OHP</title>
+<title>OHP</title>
 <style nonce="NONCE">
 body{font:15px/1.6 system-ui;margin:2rem;color:#18314b;overflow-wrap:anywhere}
 strong{color:#0067bc}button{border:1px solid #abc;border-radius:6px;font:inherit;background:white;color:inherit;padding:.45rem .85rem;cursor:pointer}
 [role=status]{white-space:pre-line}
 </style>
-<strong>Scientex OHP</strong>
+<strong>OHP</strong>
 <p>正在连接本机设备，请稍候…</p>
 <script nonce="NONCE">
-const campus = "https://tslab.sjtu.edu.cn"
+const platforms = TRUSTED_ORIGINS
 async function receive(event) {
-  if (!window.opener || event.source !== window.opener || event.origin !== campus) return
+  if (!window.opener || event.source !== window.opener || !platforms.includes(event.origin)) return
   const path = event.data?.path
   if (typeof path !== "string" || !/^(discover|printers|connect\/[A-Za-z0-9_-]{32})$/.test(path)) return
   const code = event.data?.code
-  const headers = {"X-Scientex-OHP": "1"}
+  const headers = {"X-OHP": "1","X-OHP-Origin":event.origin}
   if (code !== undefined) {
     if (!/^connect\//.test(path) || typeof code !== "string" || !/^[A-F0-9]{16}$/.test(code)) return
     headers["X-OHP-Pair"] = code
@@ -28,16 +28,28 @@ async function receive(event) {
       method: "POST", headers, credentials: "omit", redirect: "error"
     })
     const data = await response.json()
-    window.opener.postMessage({ok: response.ok, data}, campus)
+    window.opener.postMessage({ok: response.ok, data}, event.origin)
   } catch {
-    window.opener?.postMessage({ok: false}, campus)
+    window.opener?.postMessage({ok: false}, event.origin)
   }
 }
 if (window.opener) {
   window.addEventListener("message", receive)
-  window.opener.postMessage({ready: true}, campus)
+  for (const origin of platforms) window.opener.postMessage({ready: true}, origin)
 } else {
-  document.querySelector("p").textContent = "请在 Scientex 的设备管理中点击「发现本机设备」。"
+  document.querySelector("p").textContent = "请打开电脑上的 OHP 应用选择平台，或在已连接的平台中查找设备。"
+  const settings = document.createElement("button")
+  settings.textContent="打开 OHP 设置"
+  settings.onclick=async()=>{
+    settings.disabled=true
+    try {
+      const r=await fetch("/v1/open-settings",{method:"POST",headers:{"X-OHP":"1"},credentials:"omit",redirect:"error"})
+      if(!r.ok) throw Error()
+      document.querySelector("p").textContent="请在新窗口中设置平台和开机自启。未打开窗口时，请从这台电脑的应用菜单启动 OHP。"
+    } catch {document.querySelector("p").textContent="请从这台电脑的应用菜单启动 OHP。"}
+    finally {settings.disabled=false}
+  }
+  document.body.append(settings," ")
   const check = document.createElement("button")
   const result = document.createElement("p")
   result.setAttribute("role", "status")
@@ -47,7 +59,7 @@ if (window.opener) {
     result.textContent = "正在检查本机 USB 设备…"
     try {
       const response = await fetch("/v1/discover", {
-        method: "POST", headers: {"X-Scientex-OHP": "1"}, credentials: "omit", redirect: "error"
+        method: "POST", headers: {"X-OHP": "1"}, credentials: "omit", redirect: "error"
       })
       const data = await response.json()
       if (!response.ok || data.issue === "scan_failed") throw new Error()
@@ -55,7 +67,7 @@ if (window.opener) {
         [port.model, port.usbId, port.serialPort || "系统尚未分配串口"].filter(Boolean).join(" · ")
       )
       result.textContent = ports.length
-        ? ports.join("\n") + "\n在 Scientex 的「发现本机设备」中选择对应串口，点击「手动登记」。"
+        ? ports.join("\n") + "\n请在当前平台中选择对应的串口并手动登记。"
         : "本次未发现缺少序列号的 USB 串口。"
     } catch {
       result.textContent = "无法读取本机设备列表，请检查 OHP 客户端。"

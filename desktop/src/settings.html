@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OHP 设置</title>
+<style nonce="NONCE">
+*{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;margin:0;background:#f3f6fa;color:#182c46}
+main{max-width:620px;margin:clamp(24px,9vh,90px) auto;padding:0 16px}
+header,.line,nav{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{margin:0 0 16px}h1{font-size:26px;letter-spacing:-.04em;margin:0}h2{font-size:17px;margin:0}
+span,p,small{color:#546579;font-size:14px}p{margin:6px 0}small{display:block;margin:6px 0 0}
+section{background:white;border:1px solid #d7e0eb;border-radius:14px;padding:20px;margin:12px 0}
+label{display:block;margin-top:14px;font-weight:550}button,input,select,a{min-height:42px;font:inherit;border-radius:8px;padding:8px 12px;color:inherit;border:1px solid #b9c7da;background:white;max-width:100%}
+select,input{width:100%;margin-top:5px;min-width:0}select{margin:12px 0}button,a{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-weight:550;white-space:nowrap;text-decoration:none;color:#125caa}
+button:hover,a:hover{border-color:#0b5fae}button:disabled{cursor:default;opacity:.5}.primary{background:#125da8;color:white;border-color:#125da8}
+[hidden]{display:none!important}#state{color:#076753}#notice{overflow-wrap:anywhere;color:#8e3b09}
+#form{margin-bottom:14px}#auto{flex-shrink:0}nav{flex-wrap:wrap;justify-content:flex-end;gap:10px}
+@media(max-width:460px){.line{flex-wrap:wrap}nav>*{flex:1}section{padding:16px}}
+</style>
+<main>
+<header><h1>OHP 设置</h1><span id="version"></span></header>
+<section>
+<div class="line"><h2>连接平台</h2><span id="state"></span></div>
+<select id="list" aria-label="选择平台"></select>
+<div hidden id="form">
+<label for="page">设备管理页</label><input id="page" type="url" placeholder="https://lab.example.org/devices" autocomplete="off" spellcheck="false">
+<label for="api">设备服务路径</label><input id="api" value="/api/v1/hardware/v2" spellcheck="false">
+<small>请使用平台提供的 HTTPS 地址和 OHP 接口路径。不要填写密码或密钥。</small>
+</div>
+<nav><a id="go" class="primary" target="_blank" rel="noreferrer" hidden>打开设备管理</a><button id="use" class="primary" hidden>切换平台</button></nav>
+<small>每次只连接一个平台。切换后保留原平台的设备登记。</small>
+</section>
+<section class="line">
+<div><h2>开机自启</h2><p id="boot">读取设置…</p><small>电脑开机后在后台运行。更改时需管理员确认。</small></div>
+<button id="auto" disabled>开启</button>
+</section>
+<p role="status" id="notice"></p>
+<small id="updates"></small>
+</main>
+<script nonce="NONCE">
+const $=id=>document.getElementById(id)
+const key=location.hash.slice(1)
+history.replaceState(null,"","/")
+let current, active, timer, enabled=false
+const same=(x,y)=>x===y||!!x&&!!y&&x.page===y.page&&x.api===y.api
+function select(){
+  const add=$("list").value==="add"
+  $("form").hidden=!add
+  const item=add?null:current[Number($("list").value)]
+  const switching=add||!same(item,active)
+  $("use").hidden=!switching
+  $("use").textContent=add?"保存并连接":item?"切换平台":"切换到仅本机"
+  $("go").hidden=switching||!active
+  if(active)$("go").href=active.page
+}
+async function call(action="read",options={}){
+  clearTimeout(timer)
+  const boot=action==="startup"
+  $("notice").textContent=boot?"请在系统窗口确认更改。":""
+  $("auto").disabled=$("use").disabled=$("list").disabled=true
+  try{
+    const r=await fetch("/settings",{method:"POST",redirect:"error",credentials:"omit",
+      headers:{"Content-Type":"application/json","X-OHP-Session":key},body:JSON.stringify({action,...options})})
+    if(!r.ok)throw Error()
+    const data=await r.json()
+    active=data.connections.active
+    current=[...data.connections.saved,null]
+    const old=$("list").value
+    $("list").replaceChildren(...current.map((p,i)=>new Option(p?p.page.split("?")[0]+"  ·  "+p.api:"仅本机",String(i))),new Option("＋ 添加平台","add"))
+    $("list").value=boot&&old?old:String(current.findIndex(p=>same(p,active)))
+    $("version").textContent="客户端 "+data.version
+    $("state").textContent=data.ready?(active?"当前平台":"仅本机"):"等待切换"
+    $("updates").textContent=data.feed&&active?"客户端由 "+new URL(data.feed).host+" 提供签名更新。":""
+    enabled=data.startup
+    $("boot").textContent=enabled?"已开启":"未开启"
+    $("auto").textContent=enabled?"关闭自启":"开启自启"
+    $("notice").textContent=boot?"已保存，下次开机生效。":!data.ready?"正在等待当前操作完成。":""
+    $("auto").disabled=$("use").disabled=$("list").disabled=false
+    select()
+    if(!data.ready)timer=setTimeout(()=>call(),2000)
+  }catch{
+    $("notice").textContent=boot?"未更改自启设置，请检查系统权限。":action==="select"?"未能切换。请检查 HTTPS 地址和接口路径。":"设置已过期或无法读取，请重新打开 OHP。"
+    if(action!=="read")$("auto").disabled=$("use").disabled=$("list").disabled=false
+  }
+}
+$("list").onchange=select
+$("auto").onclick=()=>call("startup",{enabled:!enabled})
+$("use").onclick=()=>{
+  const item=$("list").value
+  const platform=item==="add"?{page:$("page").value.trim(),api:$("api").value.trim()}:current[Number(item)]
+  call("select",{platform})
+}
+if(key)call()
+</script></html>

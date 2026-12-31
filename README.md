@@ -6,7 +6,7 @@ Open Hardware Protocol（OHP）让 AI 应用通过同一套 MCP 工具查找设�
 
 A Rust MCP gateway for IoT devices, instruments, printers, cameras and robots. Runs offline by default.
 
-[快速上手](#快速上手) · [Scientex 桌面客户端](desktop/README.md) · [服务器发现设备](#业务服务器如何发现硬件) · [LLM 调用](#llm-如何通过-mcp-调用设备) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
+[快速上手](#快速上手) · [桌面服务](desktop/README.md) · [接入其他平台](docs/desktop-bridge.md) · [服务器发现设备](#业务服务器如何发现硬件) · [LLM 调用](#llm-如何通过-mcp-调用设备) · [支持的硬件](#支持控制哪些硬件) · [物联网接入](docs/iot.md) · [协议规范](docs/protocol.md) · [验证范围](docs/validation.md) · [版本记录](CHANGELOG.md)
 
 ## 架构图
 
@@ -27,7 +27,7 @@ OHP v2.3.0 将本机发现和硬件识别集中到 [ohp-discovery](crates/ohp-di
 
 网关可在设备状态中返回[跨工位硬件标识](docs/protocol.md#跨工位硬件标识)。支持能核实 USB 序列号的标签机和串口设备。业务系统可据此在更换电脑后找到原设备，再由管理员确认连接。
 
-[Scientex OHP 桌面客户端](desktop/README.md) 1.4.1 使用 OHP 2.3.5 的发现库，支持在网页中选择设备、申请接入和接收打印任务。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
+[OHP 桌面服务](desktop/README.md) 1.5.0 使用 OHP 2.3.5 的发现库。支持开机自启、离线使用、[切换平台](docs/desktop-bridge.md)和网页设备接入。每次只连接一个平台。桌面程序和[命令行工位](desktop/legacy/README.md)在本仓库独立构建。设备登记、管理员审批和共享队列由业务服务器提供。下图展示其他应用如何通过本机网关接入共享队列。
 
 ```mermaid
 sequenceDiagram
@@ -179,7 +179,7 @@ sequenceDiagram
 
 ## 快速上手
 
-[Mac 客户端 1.4.1](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/desktop-v1.4.1) 随附两个命令，支持 Apple 芯片和 Intel。下载解压后打开应用。已使用独立网关的用户请[更换一次启动路径](desktop/README.md#mac-现有工位只需更换一次路径)，之后网关就会随客户端自动更新。预编译包未经 Apple 公证。
+[Mac 客户端 1.5.0](https://github.com/xuyuan-hub/open-hardware-protocol/releases/tag/desktop-v1.5.0) 随附两个命令，支持 Apple 芯片和 Intel。下载解压后打开应用。已使用独立网关的用户请[更换一次启动路径](desktop/README.md#mac-现有工位只需更换一次路径)，之后网关就会随客户端自动更新。预编译包未经 Apple 公证。
 
 ```sh
 "$HOME/.scientex-hardware/ohp/bin/open-hardware" --check

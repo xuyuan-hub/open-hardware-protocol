@@ -1,5 +1,6 @@
 //! Per-device outbound relay. A rejected or detached registration cannot claim work.
 use crate::{
+    connection::Endpoint,
     host::{command, descriptor, run},
     platform,
 };
@@ -36,9 +37,9 @@ pub fn directory() -> Result<PathBuf> {
     })
     .context("home")?;
     let root = PathBuf::from(home).join(if cfg!(windows) {
-        "Scientex\\OHP"
+        crate::DISTRIBUTION.windows_data.as_deref().unwrap_or("OHP")
     } else {
-        ".scientex-hardware/ohp"
+        crate::DISTRIBUTION.unix_data.as_deref().unwrap_or(".ohp")
     });
     fs::create_dir_all(&root)?;
     #[cfg(unix)]
@@ -48,7 +49,7 @@ pub fn directory() -> Result<PathBuf> {
     }
     Ok(root)
 }
-fn write(path: &Path, data: &Value) -> Result<()> {
+pub fn write(path: &Path, data: &Value) -> Result<()> {
     let tmp = path.with_extension(token());
     let mut f = fs::OpenOptions::new()
         .create_new(true)
@@ -61,8 +62,7 @@ fn write(path: &Path, data: &Value) -> Result<()> {
     Ok(())
 }
 
-const SITE: &str = "https://tslab.sjtu.edu.cn";
-fn post(auth: &Value, route: &str, payload: Value) -> Result<Value> {
+fn post(server: &Endpoint, auth: &Value, route: &str, payload: Value) -> Result<Value> {
     let agent = auth["agent"].as_str().context("agent")?;
     let key = auth["key"].as_str().context("key")?;
     ensure!(
@@ -94,10 +94,10 @@ fn post(auth: &Value, route: &str, payload: Value) -> Result<Value> {
             "-H",
             "Content-Type: application/json",
             "-H",
-            &format!("Origin: {SITE}"),
+            &format!("Origin: {}", server.origin()),
             "--config",
             "-",
-            &format!("{SITE}/inventory/api/v1/hardware/v2/{route}"),
+            &server.url(route),
         ]),
         config.as_bytes(),
     )?;
@@ -198,7 +198,11 @@ fn observed(uid: &str, attached: bool) -> Value {
     }
 }
 
-pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<String>)> {
+pub fn request(
+    server: &Endpoint,
+    device: &Device,
+    code: Option<&str>,
+) -> Result<(Value, Option<String>)> {
     ensure!(device.manual_only() == code.is_some());
     let uid = selector(device).context("missing port or device")?;
     let agent = format!(
@@ -213,6 +217,7 @@ pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<Str
         "queue":device.queue,"kind":device.kind});
     if let Some(code) = code {
         let response = post(
+            server,
             &auth,
             "register",
             json!({"connection_code":code, "computer":host, "connection":platform::CONNECTION}),
@@ -223,6 +228,7 @@ pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<Str
         return Ok((auth, None));
     }
     let response = post(
+        server,
         &auth,
         "register",
         json!({"computer":host,"connection":platform::CONNECTION,
@@ -234,8 +240,9 @@ pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<Str
 }
 // Hold a shared guard from polling to saving the receipt. Updating requires exclusive access.
 pub static ACTIVITY: std::sync::RwLock<()> = std::sync::RwLock::new(());
-pub fn spawn(root: &Path, mut auth: Value, status: Status) {
+pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
     let root = root.to_owned();
+    let server = server.clone();
     thread::spawn(move || {
         let Ok(uid) = auth["uid"].as_str().context("no device").map(str::to_owned) else {
             return;
@@ -254,11 +261,12 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                 if approved && !saved {
                     write(&file, &auth)?;
                     saved = true;
+                    *status.lock().unwrap() = State::Connected;
                 }
                 if saved && receipt.exists() {
                     // Once handed to a driver, only retry the receipt, never the print.
                     let pending: Value = serde_json::from_slice(&fs::read(&receipt)?)?;
-                    let result = post(&auth, "receipt", pending)?;
+                    let result = post(&server, &auth, "receipt", pending)?;
                     ensure!(result["accepted"] == true);
                     fs::remove_file(&receipt)?;
                 }
@@ -273,7 +281,7 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                     });
                 let seen = observed(&uid, device.is_some());
                 if !approved {
-                    let result = post(&auth, "poll", json!({"identifying":seen}))?;
+                    let result = post(&server, &auth, "poll", json!({"identifying":seen}))?;
                     if result["detached"] == true {
                         return Ok(false);
                     }
@@ -292,7 +300,7 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                         approved = true;
                     }
                 } else if auth.get("peripheral").is_some() {
-                    let result = post(&auth, "poll", json!({"observed":seen}))?;
+                    let result = post(&server, &auth, "poll", json!({"observed":seen}))?;
                     if result["detached"] == true {
                         return Ok(false);
                     }
@@ -300,6 +308,7 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                 } else {
                     let online = device.as_ref().is_some_and(|d| matches(d, &auth));
                     let result = post(
+                        &server,
                         &auth,
                         "poll",
                         json!({"shared_ready":online,"hardware_id":device.as_ref().and_then(Device::hardware_id)}),
@@ -333,7 +342,7 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
         *status.lock().unwrap() = State::Ended;
     });
 }
-pub fn resume(path: &Path) -> Result<(String, Status)> {
+pub fn resume(server: &Endpoint, path: &Path) -> Result<(String, Status)> {
     let auth: Value = serde_json::from_slice(&fs::read(path)?)?;
     let uid = auth["uid"].as_str().context("missing id")?.to_owned();
     let manual = auth["kind"] == "label_printer"
@@ -348,7 +357,12 @@ pub fn resume(path: &Path) -> Result<(String, Status)> {
         bail!("invalid identity")
     }
     let state = Arc::new(Mutex::new(State::Connected));
-    spawn(path.parent().context("parent")?, auth, state.clone());
+    spawn(
+        server,
+        path.parent().context("parent")?,
+        auth,
+        state.clone(),
+    );
     Ok((uid, state))
 }
 

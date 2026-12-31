@@ -22,9 +22,37 @@ use windows::{
 };
 
 pub const CONNECTION: &str = "Windows GDI";
+
+pub fn admin_task(script: &str) -> Result<()> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
+        UI::Shell::SEE_MASK_NOCLOSEPROCESS,
+    };
+    ensure!(!script.contains('"'));
+    let parameters = HSTRING::from(format!("-NoProfile -NonInteractive -Command \"{script}\""));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: w!("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+        lpParameters: PCWSTR(parameters.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut info)?;
+        let mut code = 1;
+        let ok = WaitForSingleObject(info.hProcess, 120000) == WAIT_OBJECT_0
+            && GetExitCodeProcess(info.hProcess, &mut code).is_ok()
+            && code == 0;
+        CloseHandle(info.hProcess)?;
+        ensure!(ok, "startup task");
+    }
+    Ok(())
+}
 pub fn open(url: &str) {
-    // Pass the complete HTTPS URL to the user's registered handler. A second
-    // launch exits immediately after this call, so finish the handoff first.
+    // Open the local panel with the current user’s default browser.
     let address = HSTRING::from(url);
     let mut launch = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -42,9 +70,9 @@ pub fn open(url: &str) {
         }
         if opened.is_err() {
             let message = HSTRING::from(format!(
-                "无法打开默认浏览器。请在浏览器中打开以下地址，点击「查找设备」。\n\n{url}"
+                "请在本机浏览器中打开以下地址。请勿分享此链接。\n\n{url}"
             ));
-            MessageBoxW(None, &message, w!("Scientex OHP"), MB_OK | MB_ICONWARNING);
+            MessageBoxW(None, &message, w!("OHP"), MB_OK | MB_ICONWARNING);
         }
     }
 }

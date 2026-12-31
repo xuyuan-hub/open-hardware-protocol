@@ -1,10 +1,12 @@
-# Scientex OHP 桌面客户端
+# OHP 桌面服务
 
 [设备管理](https://tslab.sjtu.edu.cn/inventory/lab?tab=devices)中的「安装 OHP」提供 Windows x64、macOS 通用版（Apple 芯片和 Intel）、Debian / Ubuntu amd64 安装包。先安装设备的系统驱动，再打开 Scientex OHP。客户端直接使用 [OHP 设备发现库](../crates/ohp-discovery)，无需另外安装 MCP 网关或 Python。
 
-1. 在网页上点击「发现本机设备」。选择设备后，客户端才向服务器发起接入申请。新标签机需核对纸张尺寸，已有打印机换电脑时由管理员核对原编号。等待确认期间保持客户端运行。
+1. 在本机设置中选择平台，点击「打开设备管理」。在网页上点击「发现本机设备」。选择设备后，客户端才向服务器发起接入申请。新标签机需核对纸张尺寸，已有打印机换电脑时由管理员核对原编号。等待确认期间保持客户端运行。
 2. 只登记原设备标识时，选择「只登记硬件标识，保留当前连接」。未登记标识、无法自动识别的队列可由管理员在原设备详情中用一次性连接码手动接入。
-3. 应用启动时打开默认浏览器。传入 `--background` 可只启动后台服务，`--version` 显示客户端和设备发现库的版本。Windows 升级安装会保留运行中的旧进程，网页上可核对实际响应的版本。若仍显示旧版，请等队列清空后重启电脑，再从开始菜单打开应用。
+3. 需要自动运行时，在 OHP 设置中点击「开启自启」并确认系统提示。下次开机生效。更换平台和离线使用见[连接指南](../docs/desktop-bridge.md)。
+
+直接打开应用即可进入本机设置，设置页十分钟后过期。旧版自动更新后，如快捷方式仍打开网站，可在当前电脑浏览器中打开 [OHP](http://127.0.0.1:18764/) 选择「打开 OHP 设置」，或运行新版的 `--settings`。后台服务没有可用桌面时，请从桌面打开新版应用。Windows 升级安装会保留运行中的进程，请等队列清空后重启。
 
 Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 WinRT PDF 和 GDI 打印。macOS 和 Linux 使用 CUPS。USB 端口只帮助用户区分同型号设备，身份来自[硬件标识](../docs/protocol.md#跨工位硬件标识)。缺少标识、关联冲突或重复时，不按型号或端口猜测。相机和串口设备仅登记并报告在线状态。
 
@@ -12,7 +14,7 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 
 ## 自动更新
 
-客户端 1.4.1 使用 OHP 2.3.5。Mac 安装包同时包含 MCP 网关和本机工具。两者跟随同一客户端更新、校验和切换，无需单独下载。
+客户端 1.5.0 使用 OHP 2.3.5。Mac 安装包同时包含 MCP 网关和本机工具。两者跟随同一客户端更新、校验和切换，无需单独下载。
 
 1.2.0 起，桌面客户端启动时检查新版，运行期间每 6 小时检查一次。网络出错时 30 分钟后重试。1.1.0 及更早版本需要手动升级一次。请等打印结束后退出旧程序，安装并启动新版。打开「发现本机设备」，看到「已开启自动更新」即已生效。
 
@@ -31,13 +33,13 @@ printf '%s' "$HOME/.scientex-hardware/ohp/bin/open-hardware" | pbcopy
 
 把 MCP 配置里的 `command` 换成复制的路径。命令行打印工位使用同一路径作为 `--gateway`。保留原有参数、环境变量、配置文件和任务记录，等当前工作完成后重新连接一次。请保留上面的固定路径，不要将链接展开为以 `.mcp-` 开头的目录。原来单独安装的程序不会被覆盖。
 
-让 Scientex OHP 保持运行即可接收更新，也可将它加入 Mac 的登录项。客户端先检查两个程序的版本和网关的离线配置，再同时切换。正在使用的会话继续运行，新会话加载更新后的网关。没有网络时，可使用上次已安装的版本。
+网站发行版连接平台时会检查签名更新。「仅本机」暂停检查。客户端先检查两个程序的版本和网关的离线配置，再同时切换。正在使用的会话继续运行，新会话加载更新后的网关。没有网络时，可使用上次已安装的版本。
 
 运行 `"$HOME/.scientex-hardware/ohp/bin/open-hardware-local" discover` 可核对本机设备。没有可靠 USB 序列号的电子秤转接线也会列出系统端口。本机端口可用于工位配置，不能证明换电脑后还是同一台设备。
 
 ## 网页接口
 
-客户端只监听 `127.0.0.1:18764`。网页不传登录凭据。来自 `https://scientex.cn` 的请求使用 POST 和请求头 `X-Scientex-OHP: 1`，请求体为空。校园站 `https://tslab.sjtu.edu.cn` 由用户点击打开本机 `GET /` 窗口，双方检查来源和窗口，通过 [bridge.html](src/bridge.html) 完成一次请求。
+设备发现接口只监听 `127.0.0.1:18764`。网页不传登录凭据。所选平台使用 `X-OHP: 1`。网站发行版兼容来自 `https://scientex.cn` 的 POST 请求及旧请求头 `X-Scientex-OHP: 1`，请求体为空。校园站 `https://tslab.sjtu.edu.cn` 由用户点击打开本机 `GET /` 窗口，双方检查来源和窗口，通过 [bridge.html](src/bridge.html) 完成一次请求。
 
 | 接口 | 用途和响应 |
 | --- | --- |
@@ -53,15 +55,16 @@ printf '%s' "$HOME/.scientex-hardware/ohp/bin/open-hardware" | pbcopy
 
 ## 接入和打印
 
-[客户端](src/relay.rs)使用系统 curl 向校园站的 `/inventory/api/v1/hardware/v2/` 发起 HTTPS 请求。每个设备使用独立工位凭据。`register` 提交所选设备，`poll` 报告实际连接，`receipt` 返回打印结果。服务器负责申请人身份、管理员审批、设备编号和派单。十分钟内未确认的申请会失效，授权前不能领任务。
+[客户端](src/relay.rs)使用系统 curl 向当前平台发起请求。网站发行版默认向校园站的 `/inventory/api/v1/hardware/v2/` 发起 HTTPS 请求。每个设备使用独立工位凭据。`register` 提交所选设备，`poll` 报告实际连接，`receipt` 返回打印结果。服务器负责申请人身份、管理员审批、设备编号和派单。十分钟内未确认的申请会失效，授权前不能领任务。
 
 登记保存在当前用户的 `.scientex-hardware/ohp` 或 Windows 的 `%LOCALAPPDATA%\Scientex\OHP`。请勿复制该目录。重启客户端后自动恢复已确认的连接。提交打印前重新检查设备、纸型和文件摘要，重连时优先补送待确认的回执。遇到未知结果请先检查系统队列和实际出纸。
 
 ## macOS 构建
 
-在 Mac 上用稳定版 Rust 安装两个目标后执行以下命令。每个架构嵌入对应的命令。合并前的切片和更新包均在同一构建目录。
+下列打包命令用于网站发行版。在 Mac 上用稳定版 Rust 安装两个目标后执行以下命令。每个架构嵌入对应的命令。合并前的切片和更新包均在同一构建目录。
 
 ```sh
+export OHP_DISTRIBUTION="$PWD/desktop/distributions/scientex.json"
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 bash desktop/build-macos.sh aarch64
 bash desktop/build-macos.sh x86_64
@@ -73,7 +76,7 @@ CARGO_TARGET_DIR="$PWD/target/mac-desktop" bash desktop/package.sh "$PWD/dist" -
 
 ## 独立构建
 
-在 OHP 仓库的 `desktop/` 执行以下命令。桌面端有自己的 Cargo.lock 和发布配置，通过相对路径使用同一仓库的发现库。使用 Rust 1.90 及相应的目标工具链。
+在 OHP 仓库的 `desktop/` 执行以下命令。不指定 `OHP_DISTRIBUTION` 时默认仅本机，无发行平台或更新地址。桌面端有自己的 Cargo.lock 和发布配置，通过相对路径使用同一仓库的发现库。使用 Rust 1.90 及相应的目标工具链。
 
 ```sh
 cargo test --locked
@@ -84,6 +87,7 @@ cargo build --release --locked
 
 ```sh
 pwsh -NoProfile -File ../crates/ohp-discovery/tests/windows-discovery.ps1
+export OHP_DISTRIBUTION="$PWD/distributions/scientex.json"
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$(realpath ..)=/ohp --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 cargo build --release --locked --target x86_64-unknown-linux-gnu \
   --target x86_64-pc-windows-gnu --target x86_64-apple-darwin --target aarch64-apple-darwin

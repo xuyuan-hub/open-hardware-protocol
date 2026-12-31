@@ -13,7 +13,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APP "$INSTDIR\${VERSION}\scientex-ohp.exe"
 !define MUI_FINISHPAGE_RUN "${APP}"
-!define MUI_FINISHPAGE_RUN_TEXT "打开 OHP 并查找本机设备"
+!define MUI_FINISHPAGE_RUN_TEXT "打开 OHP，设置连接平台和开机自启"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -37,6 +37,12 @@ Section
 SectionEnd
 Section "Uninstall"
   SetShellVarContext current
+  IfFileExists "$LOCALAPPDATA\Scientex\OHP\startup\ohp.exe" 0 cleanup
+  ExecWait '"${APP}" --disable-autostart' $0
+  StrCmp $0 "0" cleanup
+  MessageBox MB_OK|MB_ICONEXCLAMATION "请先关闭 OHP 开机自启，再卸载。" /SD IDOK
+  Abort
+  cleanup:
   Delete "$SMPROGRAMS\Scientex OHP.lnk"
   Delete "${APP}"
   RMDir "$INSTDIR\${VERSION}"
