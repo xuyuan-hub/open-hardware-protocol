@@ -2,6 +2,7 @@
 //! Open Hardware Protocol. A local gateway with an offline simulator.
 pub mod catalog;
 mod drivers;
+pub mod exchange;
 mod gateway;
 pub use ohp_discovery::{self as discovery, identity};
 mod journal;

@@ -19,7 +19,7 @@ fn all_examples() {
             g.catalog.caps.len(),
             g.catalog.targets.len()
         ),
-        (19, 14, 18)
+        (19, 15, 18)
     );
     for r in calls() {
         let out = g

@@ -1,0 +1,10 @@
+[package]
+name = "ohp-winprint"
+version = "2.4.0"
+edition = "2024"
+license = "MIT"
+description = "Native PDF spooling for Open Hardware Protocol"
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+windows = { version = "0.58", features = ["Data_Pdf","Graphics_Imaging","Storage_Streams","Foundation","Win32_Graphics_Gdi","Win32_Storage_Xps","Win32_System_WinRT"] }

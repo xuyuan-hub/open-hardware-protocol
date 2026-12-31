@@ -16,6 +16,74 @@ use std::{
 
 const SESSION: Duration = Duration::from_secs(600);
 
+fn permissions(
+    root: &Path,
+    active: Option<&Endpoint>,
+    change: Option<&Value>,
+) -> Result<Vec<Value>> {
+    let mut entries = Vec::new();
+    let Some(endpoint) = active else {
+        ensure!(change.is_none());
+        return Ok(entries);
+    };
+    let dir = endpoint.directory(root);
+    if !dir.exists() {
+        ensure!(change.is_none());
+        return Ok(entries);
+    }
+    let mut saved = false;
+    for file in fs::read_dir(&dir)?.flatten() {
+        let path = file.path();
+        if path.extension().is_none_or(|x| x != "json")
+            || path.file_stem().is_none_or(|s| s.len() != 64)
+        {
+            continue;
+        }
+        let Some(auth) = fs::read(path)
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+        else {
+            continue;
+        };
+        let (Some(agent), Some(n)) = (auth["agent"].as_str(), auth["peripheral"].as_u64()) else {
+            continue;
+        };
+        if agent.len() != 30
+            || !agent.starts_with("relay-")
+            || !agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        let path = dir.join(agent).with_extension("access");
+        let mut current: Value = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        if current.get("driver_config").is_some() {
+            continue;
+        }
+        if let Some(v) = change.filter(|v| v["agent"] == agent) {
+            let mode = v["mode"].as_str().context("mode")?;
+            ensure!(
+                mode == "status"
+                    || (auth["kind"] == "serial"
+                        && matches!(mode, "continuous" | "answer" | "scanner"))
+                    || (auth["kind"] == "camera"
+                        && mode == "camera"
+                        && v["source"].as_str().is_some_and(|s| !s.trim().is_empty()
+                            && s.len() <= 256
+                            && !s.contains(char::is_control)))
+            );
+            current = json!({"agent":agent,"uid":auth["uid"],"revision":current["revision"].as_u64().unwrap_or(1)+1,"mode":mode,"source":v["source"]});
+            relay::write(&path, &current)?;
+            saved = true;
+        }
+        entries.push(json!({"agent":agent,"number":n,"kind":auth["kind"],"model":auth["model"],"mode":current["mode"],"source":current["source"]}));
+    }
+    ensure!(change.is_none() || saved);
+    Ok(entries)
+}
+
 fn state(root: &Path) -> Result<Value> {
     let cfg = Connections::load(root)?;
     let running = fs::read(root.join("running.conf"))
@@ -24,7 +92,7 @@ fn state(root: &Path) -> Result<Value> {
     Ok(
         json!({"connections":cfg,"ready":running.as_ref()==Some(&cfg.active),
         "startup":service::enabled(root),"version":env!("CARGO_PKG_VERSION"),
-        "feed":DISTRIBUTION.updates.as_deref()}),
+        "permissions":permissions(root,cfg.active.as_ref(),None)?,"feed":DISTRIBUTION.updates.as_deref()}),
     )
 }
 
@@ -35,6 +103,11 @@ fn request(root: &Path, input: &[u8]) -> Result<Value> {
         Some("select") => {
             let selection = serde_json::from_value(v.get("platform").context("platform")?.clone())?;
             Connections::select(root, selection)?;
+        }
+        Some("access") => {
+            let cfg = Connections::load(root)?;
+            ensure!(serde_json::to_value(&cfg.active)? == v["platform"]);
+            permissions(root, cfg.active.as_ref(), Some(&v))?;
         }
         Some("startup") => service::configure(root, v["enabled"].as_bool().context("enabled")?)?,
         _ => anyhow::bail!("unknown action"),

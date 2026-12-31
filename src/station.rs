@@ -270,6 +270,47 @@ pub fn register(
                 ));
                 ("label_printer", "", "按纸宽和走纸长度派单".to_string())
             }
+            "adapter" => {
+                let cap = &d["capability"];
+                let operation = if cap["mode"] == "query" {
+                    "read"
+                } else {
+                    "execute"
+                };
+                fields(d, "program_env capability timeout_ms", "", &[operation])?;
+                number(&d["timeout_ms"], 100, 30000)?;
+                if active {
+                    bindings.push(bind(&text(cap, "name")?, json!({}), json!({})));
+                }
+                ("instrument", "local adapter", text(cap, "description")?)
+            }
+            "pdf_printer" => {
+                fields(d, "queue_env paper", "hardware_id", &["print"])?;
+                let paper = &d["paper"];
+                validate(
+                    &caps["document_print_v2"]["inputSchema"]["properties"]["paper"],
+                    paper,
+                )?;
+                if let Some(id) = d.get("hardware_id") {
+                    ensure!(
+                        id.as_str()
+                            .is_some_and(ohp_discovery::identity::is_hardware_id),
+                        "INVALID_IDENTITY"
+                    );
+                }
+                if active {
+                    bindings.push(bind(
+                        "document_print_v2",
+                        json!({"paper":{"const":paper}}),
+                        json!({"paper":paper}),
+                    ));
+                }
+                (
+                    "printer",
+                    if cfg!(windows) { "Windows GDI" } else { "CUPS" },
+                    "打印已排版的 PDF".to_owned(),
+                )
+            }
             "cups_label" | "windows_label" => {
                 let cups = kind == "cups_label";
                 fields(

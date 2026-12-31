@@ -14,7 +14,7 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 
 ## 自动更新
 
-客户端 1.5.0 使用 OHP 2.3.5。Mac 安装包同时包含 MCP 网关和本机工具。两者跟随同一客户端更新、校验和切换，无需单独下载。
+客户端 1.6.0 使用 OHP 2.4.0。三个安装包都包含同一版网关。Mac 和 Linux 同时提供本机辅助工具。已登记串口默认只报告在线状态，可从本机设置允许称重或扫码。详见[统一调用](../docs/exchange.md)。两者跟随同一客户端更新、校验和切换，无需单独下载。
 
 1.2.0 起，桌面客户端启动时检查新版，运行期间每 6 小时检查一次。网络出错时 30 分钟后重试。1.1.0 及更早版本需要手动升级一次。请等打印结束后退出旧程序，安装并启动新版。打开「发现本机设备」，看到「已开启自动更新」即已生效。
 
@@ -89,8 +89,10 @@ cargo build --release --locked
 pwsh -NoProfile -File ../crates/ohp-discovery/tests/windows-discovery.ps1
 export OHP_DISTRIBUTION="$PWD/distributions/scientex.json"
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$(realpath ..)=/ohp --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
-cargo build --release --locked --target x86_64-unknown-linux-gnu \
-  --target x86_64-pc-windows-gnu --target x86_64-apple-darwin --target aarch64-apple-darwin
+export CARGO_TARGET_DIR="$PWD/target"
+bash build-client.sh x86_64-unknown-linux-gnu
+bash build-client.sh x86_64-pc-windows-gnu
+export OHP_MAC_ZIP=/absolute/path/to/Scientex-OHP-macOS.zip
 mkdir -p dist
 bash package.sh dist
 ```

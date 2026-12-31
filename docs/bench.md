@@ -125,7 +125,7 @@ open-hardware --config /path/to/bench.local.json
 - 每个可打印 ASCII 编码生成一张含二维码和编号的标签。默认横向标签把文字放在二维码右边，方形和竖向标签把文字放在下方。重复编码会出多张。
 - 设备可选 `layout`，调用中的完整 `layout` 优先。示例为 `{"angle":-90,"qr":16,"gap":2.8,"x":0,"y":0,"font_pt":7}`。角度单位为度。二维码边长包含白边，间距从黑色码面算起。横向正数右移，纵向正数下移，单位毫米。文字超出、白边不足或单模块小于 0.18 mm 时会拒绝排版。
 - [CUPS 后端](../src/drivers/labels.rs)使用 [lpoptions](https://openprinting.github.io/cups/doc/man-lpoptions.html) 探测队列，调用 [lp](https://openprinting.github.io/cups/doc/man-lp.html) 提交已排版的 PDF。示例中的 `w85h57`、`w57h29` 只适用于有这些纸型的驱动。用 `lpoptions -p 队列名 -l` 核对。没有对应名称可移除 `media` 使用自定义点数纸型，前提是驱动支持。可加 `device_uri_env` 指定存放绑定 URI 的环境变量名，避免队列被改绑。USB URI 带序列号时还会检查本机是否唯一匹配。
-- [Windows 后端](../native/winprint.py)通过 [GetDeviceCaps](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-getdevicecaps) 校验物理纸张，任一方向相差超过 0.6 mm 则拒绝。所有页面先栅格化再调用 [StartDoc](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-startdocw)。必须配置一份，核对驱动的自动缩放、旋转及边距。
+- [Windows 后端](../crates/ohp-winprint/src/lib.rs)通过 [GetDeviceCaps](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-getdevicecaps) 校验物理纸张，任一方向相差超过 0.6 mm 则拒绝。使用系统 PDF 组件逐页栅格化，队列任务号来自 [StartDoc](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-startdocw)。必须配置一份，核对驱动的自动缩放、旋转及边距。
 - 用 `get_device_job` 和原 `request_id` 查 `actual_device_id`、`printer_number`、`spool_job`。队列和任务号以公开设备别名表示，末尾数字是系统任务号。CUPS 若有 [ipptool](https://openprinting.github.io/cups/doc/man-ipptool.html)，会按请求号、队列及任务号核对 `cups_state`。Windows 此字段为空。两个后端都只确认系统受理，`physical_output` 保持 `unknown`。
 - 无匹配机器时保留 `queued`。网关仅保存请求摘要，恢复后需由调用方以**相同请求号、相同参数**再次匹配。查询或重启不会自动补打。发送后回执不明时进入 `review`，按[人工核对流程](protocol.md#结果不确定时)处理。禁止换号猜测重发。
 

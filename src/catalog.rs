@@ -59,7 +59,19 @@ fn obj(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
 fn common(name: &str, title: &str, input: Value) -> Value {
-    json!({"name":name,"description":title,"inputSchema":input,"annotations":{"readOnlyHint":name!="cancel_device_job"}})
+    let output = match name {
+        "read_device_status" => serde_json::from_str(STATUS).expect("status schema"),
+        "discover_devices" => {
+            json!({"type":"object","required":["protocol","simulation","control_enabled","targets"],"properties":{"protocol":{"const":PROTOCOL},"simulation":{"type":"boolean"},"control_enabled":{"type":"boolean"},"targets":{"type":"array","items":{"type":"object","required":["target_id","revision","capabilities"]}}}})
+        }
+        "describe_device" => {
+            json!({"type":"object","required":["target_id","revision","bindings","protocol"],"properties":{"bindings":{"type":"array","items":{"type":"object","required":["name","version","effectiveInputSchema","outputSchema"]}}}})
+        }
+        _ => {
+            json!({"type":"object","required":["request_id","target_id","state","capability","evidence","result"],"properties":{"request_id":uuid(),"target_id":id(),"state":{"enum":["queued","running","submitted","completed","review","failed","cancelled"]}}})
+        }
+    };
+    json!({"name":name,"description":title,"inputSchema":input,"outputSchema":output,"annotations":{"readOnlyHint":name!="cancel_device_job"}})
 }
 fn base_tools(control: bool) -> Vec<Value> {
     let target = obj(json!({"target_id":id()}), &["target_id"]);
@@ -155,6 +167,7 @@ impl Catalog {
         let def = compile(&serde_json::from_str(DEFINITION)?)?;
         for raw in definitions!(
             "label_print",
+            "document_print",
             "weight_read",
             "camera_capture",
             "scan_once",
@@ -187,6 +200,24 @@ impl Catalog {
                 all
             }
         };
+        let builtin: HashSet<_> = caps.keys().cloned().collect();
+        for dev in devices.iter().filter(|d| d["driver"] == "adapter") {
+            let spec = &dev["capability"];
+            check(&def, spec)?;
+            let name = text(spec, "name")?;
+            ensure!(
+                !builtin.contains(&name) && caps.get(&name).is_none_or(|old| old == spec),
+                "CAPABILITY_CONFLICT"
+            );
+            ensure!(
+                spec["target_kind"] == "device"
+                    && spec["cancellable"] == false
+                    && ((spec["mode"] == "query" && spec["effect"] == "read")
+                        || (spec["mode"] == "action" && spec["effect"] != "read")),
+                "INVALID_CAPABILITY"
+            );
+            caps.insert(name, spec.clone());
+        }
         let index = devices
             .iter()
             .enumerate()

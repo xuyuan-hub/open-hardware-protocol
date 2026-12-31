@@ -1,6 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod bridge;
 mod connection;
 #[cfg(all(unix, feature = "bundled-mcp"))]
+mod gateway;
+#[cfg(all(windows, feature = "bundled-mcp"))]
+#[path = "win_bundle.rs"]
 mod gateway;
 mod host;
 mod service;
@@ -49,7 +53,7 @@ impl Local {
         self.selected
             .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(300));
         let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":DISTRIBUTION.updates.is_some() && self.server.is_some(),"devices":[]});
-        #[cfg(all(unix, feature = "bundled-mcp"))]
+        #[cfg(feature = "bundled-mcp")]
         {
             reply["managedGateway"] = json!(true);
         }

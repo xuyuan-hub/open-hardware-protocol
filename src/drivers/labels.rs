@@ -1,16 +1,11 @@
 use super::{Job, pdf};
-use crate::{
-    binding,
-    catalog::Catalog,
-    local::{python, run},
-    text,
-};
+use crate::{binding, catalog::Catalog, local::run, text};
 use anyhow::{Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{process::Command, time::Duration};
 use url::Url;
-const WIN: &str = include_str!("../../native/winprint.py");
+
 const WAIT: Duration = Duration::from_secs(6);
 
 pub fn matches(actual: &Value, requested: &Value) -> bool {
@@ -44,7 +39,7 @@ fn observation(printer: &ohp_discovery::Device, windows: bool) -> Result<Value> 
 }
 
 pub fn probe(d: &Value) -> Result<Value> {
-    let windows = d["driver"] == "windows_label";
+    let windows = d["driver"] == "windows_label" || (d["driver"] == "pdf_printer" && cfg!(windows));
     let q = if windows {
         binding(d, "queue_env")?
     } else {
@@ -60,10 +55,26 @@ pub fn probe(d: &Value) -> Result<Value> {
             "PRINTER_CHANGED"
         );
     }
+    if let Some(uid) = d.get("hardware_id") {
+        ensure!(
+            printer.hardware_id().is_some_and(|id| uid == id),
+            "PRINTER_CHANGED"
+        );
+    }
     let details = observation(printer, windows)?;
     if windows {
         // GDI still checks the configured paper size before submission.
-        run(&mut python(WIN), format!("{d}\n").as_bytes(), WAIT)?;
+        #[cfg(windows)]
+        ensure!(
+            ohp_winprint::paper_ok(
+                &q,
+                d["paper"]["width_mm"].as_f64().unwrap(),
+                d["paper"]["feed_mm"].as_f64().unwrap()
+            ),
+            "PAPER_INVALID"
+        );
+        #[cfg(not(windows))]
+        bail!("WINDOWS_REQUIRED");
     }
     Ok(details)
 }
@@ -72,13 +83,18 @@ pub fn members<'a>(list: &'a [Value], pool: &'a Value) -> impl Iterator<Item = &
         .filter(move |d| &d["via_pool"] == pool && d["permit"] == json!(["print"]))
 }
 fn submit(d: &Value, data: &[u8], rid: &str) -> Result<String> {
-    if d["driver"] == "windows_label" {
-        let mut input = format!("{d}\n").into_bytes();
-        input.extend(data);
-        let raw = run(python(WIN).arg(rid), &input, Duration::from_secs(180))?;
-        let n = std::str::from_utf8(&raw)?.trim().parse::<u32>()?;
-        ensure!(n > 0, "MISSING_SPOOL_RECEIPT");
-        return Ok(n.to_string());
+    if d["driver"] == "windows_label" || (d["driver"] == "pdf_printer" && cfg!(windows)) {
+        #[cfg(windows)]
+        return Ok(ohp_winprint::print(
+            &binding(d, "queue_env")?,
+            data,
+            rid,
+            d["paper"]["width_mm"].as_f64().unwrap(),
+            d["paper"]["feed_mm"].as_f64().unwrap(),
+        )?
+        .to_string());
+        #[cfg(not(windows))]
+        bail!("WINDOWS_REQUIRED");
     }
     let q = queue(d)?;
     let pt = |k: &str| d["paper"][k].as_f64().unwrap() * 72. / 25.4;
@@ -115,6 +131,28 @@ fn submit(d: &Value, data: &[u8], rid: &str) -> Result<String> {
     }
     bail!("MISSING_SPOOL_RECEIPT")
 }
+pub fn document(job: &mut Job, out: &mut Value, d: &Value) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use sha2::{Digest, Sha256};
+    let p = &job.args["params"];
+    ensure!(matches(&d["paper"], &p["paper"]), "PAPER_INVALID");
+    let pdf = STANDARD
+        .decode(text(p, "pdf")?)
+        .map_err(|_| anyhow::anyhow!("DOCUMENT_INVALID"))?;
+    ensure!(
+        pdf.starts_with(b"%PDF-") && p["digest"] == format!("{:x}", Sha256::digest(&pdf)),
+        "DOCUMENT_INVALID"
+    );
+    probe(d)?;
+    job.sent = true;
+    let num = submit(d, &pdf, &text(job.args, "request_id")?)?;
+    out["state"] = "submitted".into();
+    out["evidence"] = "spool_receipt".into();
+    out["result"] =
+        json!({"spool_job":format!("{}-{num}",text(d,"target_id")?),"physical_output":"unknown"});
+    Ok(())
+}
+
 fn select<'a>(
     devices: &'a [Value],
     pool: &'a Value,

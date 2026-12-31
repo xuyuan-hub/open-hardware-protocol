@@ -1,10 +1,12 @@
 # Open Hardware Protocol 2.0
 
-**标识** `open-hardware-protocol/2.0`　**发行版** `v2.3.5`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
+**标识** `open-hardware-protocol/2.0`　**发行版** `v2.4.0`　**数据模型** [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
 本协议定义设备对调用方提供什么信息、参数如何校验、动作如何追踪。参考网关使用 [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 暴露这些能力。设备端保留自己的通信协议。
 
 [架构图](../README.md#架构图)展示了 MCP、工位网关与各类设备的关系。发行版 2.1.0 增加了两种能力，沿用 `open-hardware-protocol/2.0` 的外层消息格式。每项能力单独声明版本。
+
+[本地调用、远程传输和扩展驱动](exchange.md)规定请求、回执、出错恢复和互操作测试。可用 `open-hardware --catalog` 导出当前设备和工具的输入输出约束。
 
 ## 版本兼容
 

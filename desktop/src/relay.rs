@@ -1,14 +1,12 @@
 //! Per-device outbound relay. A rejected or detached registration cannot claim work.
 use crate::{
+    bridge,
     connection::Endpoint,
     host::{command, descriptor, run},
     platform,
 };
 use anyhow::{Context, Result, bail, ensure};
-use base64::{
-    Engine,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ohp_discovery::Device;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -108,61 +106,6 @@ fn post(server: &Endpoint, auth: &Value, route: &str, payload: Value) -> Result<
     ensure!(reply.get("detail").is_none() && reply.is_object());
     Ok(reply)
 }
-fn number(v: &Value) -> Option<f64> {
-    v.as_f64().or_else(|| v.as_str()?.parse().ok())
-}
-fn size(v: &Value) -> Result<(f64, f64)> {
-    let (w, h) = (
-        number(&v["width_mm"]).context("width")?,
-        number(&v["feed_mm"]).context("height")?,
-    );
-    ensure!(w > 0. && w <= 500. && h > 0. && h <= 500.);
-    Ok((w, h))
-}
-fn matches(dev: &Device, auth: &Value) -> bool {
-    let Ok((_w, _h)) = size(&auth["paper"]) else {
-        return false;
-    };
-    if !dev.ready
-        || dev.kind != "label_printer"
-        || auth["uid"] != dev.id
-        || auth["queue"] != dev.queue
-    {
-        return false;
-    }
-    #[cfg(windows)]
-    if !platform::paper_ok(dev, _w, _h) {
-        return false;
-    }
-    true
-}
-fn dispatch(auth: &Value, job: &Value) -> Result<Value> {
-    let n = auth["number"].as_u64().context("number")?;
-    let rid = job["id"].as_str().context("id")?;
-    let mut receipt = json!({"queue":format!("label-{n}"),"claim":job["claim"],"status":"review",
-        "detail":"请检查打印机、系统队列和实际出纸情况"});
-    let attempt = || -> Result<u32> {
-        ensure!(rid.len() == 36 && rid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
-        let pdf = STANDARD.decode(job["pdf"].as_str().context("pdf")?)?;
-        ensure!(
-            pdf.starts_with(b"%PDF-") && job["digest"] == format!("{:x}", Sha256::digest(&pdf))
-        );
-        let (w, h) = size(&job["paper"])?;
-        ensure!((w, h) == size(&auth["paper"])?);
-        let dev = ohp_discovery::discover()?
-            .devices
-            .into_iter()
-            .find(|d| matches(d, auth))
-            .context("no printer")?;
-        platform::print(&dev, &pdf, rid, w, h)
-    };
-    if let Ok(id) = attempt() {
-        receipt = json!({"queue":format!("label-{n}"),"claim":job["claim"],"status":"submitted",
-            "spool_job":format!("label-{n}-{id}")});
-    }
-    Ok(json!({"shared_job":rid,"receipt":receipt}))
-}
-
 #[derive(Clone, Default)]
 pub enum State {
     #[default]
@@ -214,7 +157,7 @@ pub fn request(
         host = std::env::consts::OS.to_owned()
     }
     let mut auth = json!({"agent":agent,"key":URL_SAFE_NO_PAD.encode(random(32)),"uid":uid,
-        "queue":device.queue,"kind":device.kind});
+        "queue":device.queue,"kind":device.kind,"model":device.model});
     if let Some(code) = code {
         let response = post(
             server,
@@ -223,7 +166,7 @@ pub fn request(
             json!({"connection_code":code, "computer":host, "connection":platform::CONNECTION}),
         )?;
         auth["number"] = json!(response["number"].as_u64().context("printer number")?);
-        size(&response["paper"])?;
+        bridge::paper(&response["paper"])?;
         auth["paper"] = response["paper"].clone();
         return Ok((auth, None));
     }
@@ -251,6 +194,16 @@ pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
         let file = root.join(format!("{stem}.json"));
         let receipt = root.join(format!("{stem}.receipt"));
         let start = Instant::now();
+        let Ok(agent) = auth["agent"].as_str().context("agent") else {
+            return;
+        };
+        if agent.len() != 30
+            || !agent.starts_with("relay-")
+            || !agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return;
+        }
+        let mut link = bridge::Link::new(&root.join(agent));
         let mut approved = auth.get("number").is_some() || auth.get("peripheral").is_some();
         let mut saved = approved && file.exists();
         loop {
@@ -299,25 +252,29 @@ pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
                         } // Enrollment only. Original connection still active.
                         approved = true;
                     }
-                } else if auth.get("peripheral").is_some() {
-                    let result = post(&server, &auth, "poll", json!({"observed":seen}))?;
-                    if result["detached"] == true {
-                        return Ok(false);
-                    }
-                    ensure!(result["accepted"] == true);
                 } else {
-                    let online = device.as_ref().is_some_and(|d| matches(d, &auth));
-                    let result = post(
-                        &server,
-                        &auth,
-                        "poll",
-                        json!({"shared_ready":online,"hardware_id":device.as_ref().and_then(Device::hardware_id)}),
-                    )?;
+                    let observation = if auth["kind"] == "label_printer" {
+                        json!(device.as_ref().and_then(Device::hardware_id))
+                    } else {
+                        seen
+                    };
+                    let offer = link.offer(&auth, device.as_ref(), observation)?;
+                    let offer_empty = offer["capabilities"] == json!([]);
+                    let result = post(&server, &auth, "poll", offer)?;
                     if result["detached"] == true {
                         return Ok(false);
                     }
-                    if result["job"].is_object() {
-                        let message = dispatch(&auth, &result["job"])?;
+                    ensure!(result["protocol"] == bridge::PROTOCOL && result["accepted"] == true);
+                    if result["call"].is_object() {
+                        ensure!(!offer_empty && device.is_some());
+                        let call = &result["call"];
+                        ensure!(call["id"].as_str().is_some_and(|id| id.len() == 36
+                            && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')));
+                        // Losing power after claiming a call must never authorize a second action.
+                        write(&receipt, &bridge::uncertain(call))?;
+                        let message = link
+                            .execute(call)
+                            .unwrap_or_else(|_| bridge::uncertain(call));
                         write(&receipt, &message)?;
                     }
                 }

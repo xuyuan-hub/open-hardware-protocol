@@ -103,7 +103,8 @@ impl Session {
                         result
                     }
                     Err(e) => {
-                        json!({"isError":true,"content":[{"type":"text","text":public_error(&e)}]})
+                        let code = public_error(&e);
+                        json!({"isError":true,"content":[{"type":"text","text":code}],"_meta":{"ohp/error":crate::exchange::error(&code)}})
                     }
                 }
             }

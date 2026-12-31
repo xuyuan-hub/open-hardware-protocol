@@ -1,0 +1,84 @@
+{
+  "name": "document_print_v2",
+  "version": "2.0.0",
+  "title": "打印 PDF",
+  "description": "按已核对的纸型提交一份 PDF。提交回执仅表示系统队列已接收。",
+  "target_kind": "device",
+  "mode": "job",
+  "effect": "consume",
+  "cancellable": false,
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "paper",
+      "pdf",
+      "digest"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "paper": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "width_mm",
+          "feed_mm"
+        ],
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 500,
+            "multipleOf": 0.01,
+            "x-unit": "mm",
+            "description": "横向纸宽"
+          },
+          "feed_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 500,
+            "multipleOf": 0.01,
+            "x-unit": "mm",
+            "description": "走纸方向单签长度"
+          }
+        }
+      },
+      "pdf": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 33554432,
+        "contentEncoding": "base64",
+        "contentMediaType": "application/pdf"
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$",
+        "description": "原始 PDF 字节的 SHA-256"
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": [
+      "spool_job",
+      "physical_output"
+    ],
+    "properties": {
+      "spool_job": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "physical_output": {
+        "const": "unknown"
+      }
+    },
+    "additionalProperties": false
+  },
+  "errors": [
+    "PAPER_INVALID",
+    "DOCUMENT_INVALID",
+    "QUEUE_NOT_READY",
+    "PRINTER_CHANGED",
+    "OUTCOME_UNKNOWN"
+  ]
+}

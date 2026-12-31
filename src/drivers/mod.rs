@@ -1,3 +1,4 @@
+mod adapter;
 mod basic;
 mod camera;
 pub(crate) mod iot;
@@ -25,6 +26,9 @@ pub fn query(
     d: &Value,
     params: &Value,
 ) -> Result<(Value, &'static str)> {
+    if d["driver"] == "adapter" {
+        return Ok((adapter::invoke(d, name, params, None)?, "adapter_response"));
+    }
     match name {
         "weight_read_v2" if d["driver"] == "serial_scale" => {
             Ok((serial::weight(d, params)?, "stable_frames"))
@@ -49,7 +53,7 @@ pub fn probe(c: &crate::catalog::Catalog, d: &Value) -> Result<Value> {
             let ready = members.iter().any(|m| m["accepting"] == true);
             Ok(json!({"members":members,"reason":(!ready).then_some("NO_READY_PRINTER")}))
         }
-        "cups_label" | "windows_label" => labels::probe(d),
+        "cups_label" | "windows_label" | "pdf_printer" => labels::probe(d),
         "serial_scale" | "serial_scanner" => {
             let p = serial::port(d)?;
             let found = crate::local::serial_ports()?.contains(&p)
@@ -60,6 +64,7 @@ pub fn probe(c: &crate::catalog::Catalog, d: &Value) -> Result<Value> {
             }
             Ok(details)
         }
+        "adapter" => adapter::probe(d),
         "uvc" => camera::probe(d),
         "octoprint" | "moonraker" => basic::http(d, None),
         "ur_dashboard" => basic::dashboard(d, None),
@@ -79,7 +84,21 @@ pub fn execute(job: &mut Job, out: &mut Value) -> Result<()> {
             .get(&text(d, "target_id")?)
             .ok_or_else(|| anyhow::anyhow!("NOT_BOUND"))?
             .set(d, job)?,
+        "adapter" => {
+            job.sent = true;
+            (
+                "completed",
+                "adapter_response",
+                adapter::invoke(
+                    d,
+                    &text(out, "capability")?,
+                    p,
+                    job.args["request_id"].as_str(),
+                )?,
+            )
+        }
         "label_pool" => return labels::execute(job, out),
+        "pdf_printer" => return labels::document(job, out, d),
         "serial_scanner" => ("completed", "serial_frame", serial::scan(d, p)?),
         "uvc" if out["capability"] == "scan_once_v2" => {
             ("completed", "qr_decoded", camera::scan(d, p)?)

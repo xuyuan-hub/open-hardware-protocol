@@ -29,6 +29,9 @@ button:hover,a:hover{border-color:#0b5fae}button:disabled{cursor:default;opacity
 <nav><a id="go" class="primary" target="_blank" rel="noreferrer" hidden>打开设备管理</a><button id="use" class="primary" hidden>切换平台</button></nav>
 <small>每次只连接一个平台。切换后保留原平台的设备登记。</small>
 </section>
+<section hidden id="access"><h2>允许当前平台使用的功能</h2>
+<small>仅对本机已登记的设备生效。串口默认只报告连接状态，选择电子秤前请核对端口和通信模式。</small>
+<div id="devices"></div></section>
 <section class="line">
 <div><h2>开机自启</h2><p id="boot">读取设置…</p><small>电脑开机后在后台运行。更改时需管理员确认。</small></div>
 <button id="auto" disabled>开启</button>
@@ -52,6 +55,27 @@ function select(){
   $("go").hidden=switching||!active
   if(active)$("go").href=active.page
 }
+function permissions(items){
+  $("access").hidden=!items.length
+  $("devices").replaceChildren()
+  for(const d of items){
+    const label=document.createElement("label"),pick=document.createElement("select"),save=document.createElement("button"),src=document.createElement("input")
+    label.textContent=(d.model|| (d.kind==="camera"?"相机":"串口设备"))+" · "+d.number+" 号"
+    label.htmlFor=pick.id=d.agent
+    pick.add(new Option("只报告连接状态","status"))
+    const choices=d.kind==="serial"?[["电子秤 · 连续输出（9600）","continuous"],["电子秤 · 发送 R 读取（9600）","answer"],["扫码器（9600）","scanner"]]:[["允许拍照和扫码","camera"]]
+    for(const [title,id] of choices)pick.add(new Option(title,id))
+    pick.value=d.mode||"status"
+    src.value=d.source||""
+    src.placeholder="本机相机标识或视频设备路径"
+    src.setAttribute("aria-label",src.placeholder)
+    pick.onchange=()=>{src.hidden=pick.value!=="camera"}
+    pick.onchange()
+    save.textContent="保存权限"
+    save.onclick=()=>call("access",{platform:active,agent:d.agent,mode:pick.value,source:src.value.trim()})
+    $("devices").append(label,pick,src,save)
+  }
+}
 async function call(action="read",options={}){
   clearTimeout(timer)
   const boot=action==="startup"
@@ -70,15 +94,17 @@ async function call(action="read",options={}){
     $("version").textContent="客户端 "+data.version
     $("state").textContent=data.ready?(active?"当前平台":"仅本机"):"等待切换"
     $("updates").textContent=data.feed&&active?"客户端由 "+new URL(data.feed).host+" 提供签名更新。":""
+    permissions(data.permissions)
     enabled=data.startup
     $("boot").textContent=enabled?"已开启":"未开启"
     $("auto").textContent=enabled?"关闭自启":"开启自启"
     $("notice").textContent=boot?"已保存，下次开机生效。":!data.ready?"正在等待当前操作完成。":""
     $("auto").disabled=$("use").disabled=$("list").disabled=false
+    if(action==="access")$("notice").textContent="权限已保存，下一次连接检查时生效。"
     select()
     if(!data.ready)timer=setTimeout(()=>call(),2000)
   }catch{
-    $("notice").textContent=boot?"未更改自启设置，请检查系统权限。":action==="select"?"未能切换。请检查 HTTPS 地址和接口路径。":"设置已过期或无法读取，请重新打开 OHP。"
+    $("notice").textContent=action==="access"?"保存失败，请核对平台和设备设置。":boot?"未更改自启设置，请检查系统权限。":action==="select"?"未能切换。请检查 HTTPS 地址和接口路径。":"设置已过期或无法读取，请重新打开 OHP。"
     if(action!=="read")$("auto").disabled=$("use").disabled=$("list").disabled=false
   }
 }

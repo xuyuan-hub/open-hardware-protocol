@@ -16,7 +16,7 @@ pub const CURL: &str = if cfg!(windows) {
 pub fn descriptor(device: &Device) -> Value {
     json!({"kind":device.kind,"model":device.model})
 }
-pub fn command(path: &str) -> Command {
+pub fn command(path: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut c = Command::new(path);
     #[cfg(windows)]

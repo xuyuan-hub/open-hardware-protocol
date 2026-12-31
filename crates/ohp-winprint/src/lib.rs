@@ -1,0 +1,140 @@
+//! Native Windows spooler. All resources belong to the invoking thread.
+#![cfg(windows)]
+use anyhow::{Result, ensure};
+use windows::{
+    Data::Pdf::*,
+    Graphics::Imaging::*,
+    Storage::Streams::*,
+    Win32::{Graphics::Gdi::*, Storage::Xps::*, System::WinRT::*},
+    core::{PCWSTR, w},
+};
+struct Context(HDC);
+impl Drop for Context {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.0);
+        }
+    }
+}
+fn context(queue: &str, width: f64, height: f64) -> Result<(Context, i32, i32)> {
+    let q: Vec<_> = queue.encode_utf16().chain([0]).collect();
+    unsafe {
+        let dc = Context(CreateDCW(
+            w!("WINSPOOL"),
+            PCWSTR(q.as_ptr()),
+            PCWSTR::null(),
+            None,
+        ));
+        ensure!(!dc.0.is_invalid());
+        let x = GetDeviceCaps(dc.0, PHYSICALWIDTH);
+        let y = GetDeviceCaps(dc.0, PHYSICALHEIGHT);
+        let dx = GetDeviceCaps(dc.0, LOGPIXELSX);
+        let dy = GetDeviceCaps(dc.0, LOGPIXELSY);
+        ensure!(
+            dx > 0
+                && dy > 0
+                && x > 0
+                && y > 0
+                && (x as f64 * 25.4 / dx as f64 - width).abs() <= 0.6
+                && (y as f64 * 25.4 / dy as f64 - height).abs() <= 0.6
+                && (x as i64 * y as i64) <= 32_000_000
+        );
+        Ok((dc, x, y))
+    }
+}
+pub fn paper_ok(queue: &str, w: f64, h: f64) -> bool {
+    context(queue, w, h).is_ok()
+}
+
+pub fn print(queue: &str, pdf: &[u8], rid: &str, width: f64, height: f64) -> Result<u32> {
+    struct Runtime;
+    impl Drop for Runtime {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() }
+        }
+    }
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+    let _runtime = Runtime;
+    let (dc, x, y) = context(queue, width, height)?;
+    let stream = InMemoryRandomAccessStream::new()?;
+    let writer = DataWriter::CreateDataWriter(&stream.GetOutputStreamAt(0)?)?;
+    writer.WriteBytes(pdf)?;
+    ensure!(writer.StoreAsync()?.get()? as usize == pdf.len());
+    writer.DetachStream()?;
+    stream.Seek(0)?;
+    let doc = PdfDocument::LoadFromStreamAsync(&stream)?.get()?;
+    let count = doc.PageCount()?;
+    ensure!((1..=22000).contains(&count));
+    let title: Vec<_> = format!("OHP {rid}").encode_utf16().chain([0]).collect();
+    let info = DOCINFOW {
+        cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+        lpszDocName: PCWSTR(title.as_ptr()),
+        ..Default::default()
+    };
+    let spool = unsafe { StartDocW(dc.0, &info) };
+    ensure!(spool > 0);
+    let submit = || -> Result<()> {
+        for i in 0..count {
+            let page = doc.GetPage(i)?;
+            let options = PdfPageRenderOptions::new()?;
+            options.SetDestinationWidth(x as u32)?;
+            options.SetDestinationHeight(y as u32)?;
+            let image = InMemoryRandomAccessStream::new()?;
+            page.RenderWithOptionsToStreamAsync(&image, &options)?
+                .get()?;
+            page.Close()?;
+            image.Seek(0)?;
+            let decoder = BitmapDecoder::CreateAsync(&image)?.get()?;
+            ensure!(decoder.PixelWidth()? == x as u32 && decoder.PixelHeight()? == y as u32);
+            let pixels = decoder
+                .GetPixelDataTransformedAsync(
+                    BitmapPixelFormat::Bgra8,
+                    BitmapAlphaMode::Ignore,
+                    &BitmapTransform::new()?,
+                    ExifOrientationMode::IgnoreExifOrientation,
+                    ColorManagementMode::DoNotColorManage,
+                )?
+                .get()?
+                .DetachPixelData()?;
+            ensure!(pixels.len() == (x * y * 4) as usize);
+            let bmp = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: x,
+                    biHeight: -y,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            unsafe {
+                ensure!(StartPage(dc.0) > 0);
+                let lines = StretchDIBits(
+                    dc.0,
+                    -GetDeviceCaps(dc.0, PHYSICALOFFSETX),
+                    -GetDeviceCaps(dc.0, PHYSICALOFFSETY),
+                    x,
+                    y,
+                    0,
+                    0,
+                    x,
+                    y,
+                    Some(pixels.as_ptr().cast()),
+                    &bmp,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                ensure!(lines > 0 && EndPage(dc.0) > 0);
+            }
+        }
+        unsafe { ensure!(EndDoc(dc.0) > 0) };
+        Ok(())
+    };
+    if let Err(err) = submit() {
+        unsafe { AbortDoc(dc.0) };
+        return Err(err);
+    }
+    Ok(spool as u32)
+}

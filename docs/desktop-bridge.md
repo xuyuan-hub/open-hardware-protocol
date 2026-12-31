@@ -42,10 +42,10 @@
 | 子路径 | 请求与响应 |
 | --- | --- |
 | `register` | 发送 `computer`、`connection`、`enroll:false`、`hardware_id` 和 `desktop_device:{kind,model}`。返回 32 位十六进制 `ticket`，待平台确认。无可靠序列号时硬件标识可为空。手动连接打印机传 `computer`、`connection` 和 `connection_code`，核对后直接返回 `number`、`paper`。 |
-| `poll` | 确认前发送 `identifying`，等待时返回 `{"approved":false}`。通过后返回 `approved:true` 和外设正整数编号 `peripheral`，打印机则返回 `number` 及 `paper`。十分钟后申请过期。外设上线发送 `observed`，响应 `{"accepted":true}`。识别和在线值为硬件标识或 null，手动登记的串口为布尔值。打印机发送 `shared_ready` 和 `hardware_id`，无任务时返回 `{}`，有任务时返回 `job`。解绑可返回 `{"detached":true}`。 |
-| `receipt` | 提交 `shared_job` 和 `receipt`，其中含 `queue`、`claim`、`status` 及 `spool_job` 或 `detail`。平台按任务和领取凭证去重，持久保存后才返回 `{"accepted":true}`。 |
+| `poll` | 审批前发送 `identifying`，等待时返回 `{"approved":false}`。通过后返回 `approved:true` 和外设正整数编号 `peripheral`，打印机返回 `number` 及 `paper`。十分钟后申请过期。之后通过[通用调用](exchange.md)提供可用功能并获取任务。 |
+| `receipt` | 原样转交网关的 OHP 响应。服务端持久保存后返回 `{"accepted":true}`。 |
 
-打印任务需要 UUID 格式的 `id`、领取凭证 `claim`、Base64 编码的 `pdf`、原始 PDF 的小写 SHA-256 摘要 `digest` 和 `paper`。纸张尺寸用毫米表示，例如 `{"width_mm":30,"feed_mm":20}`。只向就绪的对应设备派单。`submitted` 表示已交给系统打印队列，`review` 表示需要核对现场情况。未确认的回执保留在原平台目录，不能据此重复派单。相机和串口在该接口上提供登记与在线状态。
+桌面端 1.6 起，服务端先升级，再分发客户端。旧客户端的未提交回执仍按原格式交回原平台。服务端可以在独立适配层接收旧格式。新版客户端只执行 OHP 调用，遇到不支持的服务端不会降级到直接操作硬件。
 
 ## 独立发行
 

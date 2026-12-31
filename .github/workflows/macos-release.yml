@@ -1,8 +1,7 @@
 name: Publish the macOS gateway
 on:
   push:
-    tags:
-      - v2.3.1
+    branches: ['release/desktop-v1.6.0']
 
 permissions:
   contents: read
@@ -15,7 +14,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Check out the tagged source
+      - name: Check out the release source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -30,10 +29,10 @@ jobs:
       - name: Check the packaged executables
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="2.4.0"
           name="open-hardware-protocol-${version}-macos-arm64"
           mkdir "$name"
-          git archive HEAD README.md LICENSE CHANGELOG.md capabilities docs examples native schemas | tar -xf - -C "$name"
+          git archive HEAD README.md LICENSE CHANGELOG.md capabilities docs examples native schemas tests/conformance.py | tar -xf - -C "$name"
           for exe in open-hardware open-hardware-local; do
             install -m 755 "target/release/$exe" "$name/$exe"
             test "$("$name/$exe" --version)" = "open-hardware-protocol $version"
@@ -47,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
-            --title "Open Hardware Protocol $GITHUB_REF_NAME" \
-            --notes-file .github/release-2.3.1.md \
+          gh release create v2.4.0 --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" \
+            --title "Open Hardware Protocol v2.4.0" \
+            --notes-file .github/desktop-1.6.0.md \
             open-hardware-protocol-*-macos-arm64.tar.gz SHA256SUMS

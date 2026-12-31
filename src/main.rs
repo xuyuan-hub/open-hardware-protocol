@@ -18,6 +18,12 @@ struct Args {
     /// Allow only operations explicitly listed in the local configuration.
     #[arg(long, requires = "config")]
     enable_control: bool,
+    /// Export only public tool and device descriptions, without opening a connection.
+    #[arg(long, conflicts_with_all=["check","call","demo","release_held"])]
+    catalog: bool,
+    /// Read one OHP request from stdin. Emit one result or a public error.
+    #[arg(long,conflicts_with_all=["demo","release_held","check"])]
+    call: bool,
     /// Run all embedded calls in the offline simulator.
     #[arg(long)]
     demo: bool,
@@ -26,12 +32,19 @@ struct Args {
     release_held: Option<uuid::Uuid>,
 }
 fn run(a: Args) -> Result<()> {
-    if a.check {
+    if a.check || a.catalog {
         let data = a
             .config
             .map(|p| -> Result<Value> { Ok(serde_json::from_slice(&std::fs::read(p)?)?) })
             .transpose()?;
         let c = Catalog::new(data.as_ref(), a.enable_control)?;
+        if a.catalog {
+            println!(
+                "{}",
+                json!({"protocol":PROTOCOL,"targets":c.targets,"tools":c.tools})
+            );
+            return Ok(());
+        }
         println!(
             "{}",
             json!({"version":VERSION,"protocol":PROTOCOL,"targets":c.targets.len(),"tools":c.tools.len(),"simulation":c.simulation})
@@ -39,7 +52,12 @@ fn run(a: Args) -> Result<()> {
         return Ok(());
     }
     let g = Gateway::open(a.config.as_deref(), a.enable_control)?;
-    if let Some(rid) = a.release_held {
+    if a.call {
+        use std::io::Read;
+        let request: Value =
+            serde_json::from_reader(std::io::stdin().lock().take(64 * 1024 * 1024))?;
+        println!("{}", open_hardware_protocol::exchange::reply(&g, &request));
+    } else if let Some(rid) = a.release_held {
         g.release_held(&rid.to_string())?;
         println!("Released {rid} after inspection. No command was sent.");
     } else if a.demo {
