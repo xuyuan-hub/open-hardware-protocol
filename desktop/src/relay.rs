@@ -81,13 +81,8 @@ fn post(auth: &Value, route: &str, payload: Value) -> Result<Value> {
         "header = \"Authorization: Bearer {key}\"\nheader = \"X-OHP-Station: {agent}\"\ndata = {}\n",
         serde_json::to_string(&payload.to_string())?
     );
-    let curl = if cfg!(windows) {
-        r"C:\Windows\System32\curl.exe"
-    } else {
-        "/usr/bin/curl"
-    };
     let output = run(
-        command(curl).args([
+        command(crate::host::CURL).args([
             "-q",
             "-sS",
             "--max-time",
@@ -210,6 +205,8 @@ pub fn request(device: &Device, code: Option<&str>) -> Result<(Value, Option<Str
     ensure!(ticket.len() == 32 && ticket.bytes().all(|b| b.is_ascii_hexdigit()));
     Ok((auth, Some(ticket.into())))
 }
+// Hold a shared guard from polling to saving the receipt. Updating requires exclusive access.
+pub static ACTIVITY: std::sync::RwLock<()> = std::sync::RwLock::new(());
 pub fn spawn(root: &Path, mut auth: Value, status: Status) {
     let root = root.to_owned();
     thread::spawn(move || {
@@ -281,12 +278,16 @@ pub fn spawn(root: &Path, mut auth: Value, status: Status) {
                         write(&receipt, &message)?;
                     }
                 }
-                if approved {
+                if approved && saved {
                     *status.lock().unwrap() = State::Connected
                 }
                 Ok(true)
             };
-            match tick() {
+            let result = {
+                let _busy = ACTIVITY.read().unwrap();
+                tick()
+            };
+            match result {
                 Ok(false) => break,
                 Ok(true) => thread::sleep(Duration::from_secs(3)),
                 Err(_) => thread::sleep(Duration::from_secs(6)),

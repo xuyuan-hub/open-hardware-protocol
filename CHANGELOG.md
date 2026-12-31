@@ -1,5 +1,10 @@
 # 版本记录
 
+## Scientex OHP 桌面客户端 1.2.0
+
+- Windows、macOS 和 Linux 客户端支持[签名自动更新](desktop/README.md#自动更新)。首次安装 1.2.0 后，程序在空闲时自动切换到新版，启动失败可退回原版本。
+- 本机设备列表新增 `autoUpdate` 字段。OHP 发现库仍为 2.3.0，设备标识和授权保持不变。
+
 ## v2.3.0
 
 - 新增 [ohp-discovery](crates/ohp-discovery/src/lib.rs) Rust 库和 `open-hardware-local discover` 命令，网关与桌面应用共用本机 USB 发现、打印队列关联、硬件标识和冲突判断。

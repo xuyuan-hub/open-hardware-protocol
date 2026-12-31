@@ -61,3 +61,30 @@ Categories=Utility;
 EOF
 dpkg-deb --root-owner-group --build "$deb" "$temp/scientex-ohp-amd64.deb"
 install -m 644 "$temp/Scientex-OHP-Setup-x64.exe" "$temp/Scientex-OHP-macOS.zip" "$temp/scientex-ohp-amd64.deb" "$out/"
+
+# The update channel contains only signed desktop releases. Local builds never
+# need the publisher's private key. Never put that key in this repository.
+if [[ -n "${OHP_UPDATE_SIGNING_KEY:-}" ]]; then
+  key="$OHP_UPDATE_SIGNING_KEY"
+  [[ "$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | openssl base64 -A)" == "$(cat update-key.b64)" ]] || {
+    echo "Update signing key does not match the embedded public key" >&2
+    exit 1
+  }
+  ohp=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' ../crates/ohp-discovery/Cargo.toml)
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$ohp" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  mkdir -p "$out/ohp"
+  payload() {
+    local name="$out/ohp/scientex-ohp-$version-$1.bin"
+    install -m644 "$2" "$name"
+    openssl dgst -sha256 -r "$name" | cut -d' ' -f1
+  }
+  win=$(payload windows-x64 "$target/x86_64-pc-windows-gnu/release/scientex-ohp.exe")
+  linux=$(payload linux-x64 "$deb/usr/bin/scientex-ohp")
+  mac=$(payload macos "$app/MacOS/scientex-ohp")
+  printf '{"product":"scientex-ohp","version":"%s","ohp":"%s","files":{"windows-x64":"%s","linux-x64":"%s","macos":"%s"}}' \
+    "$version" "$ohp" "$win" "$linux" "$mac" >"$temp/release"
+  openssl pkeyutl -sign -rawin -inkey "$key" -in "$temp/release" -out "$temp/signature"
+  printf '{"signed":"%s","signature":"%s"}\n' "$(openssl base64 -A -in "$temp/release")" \
+    "$(openssl base64 -A -in "$temp/signature")" >"$temp/stable.json"
+  install -m644 "$temp/stable.json" "$out/ohp/stable.json"
+fi

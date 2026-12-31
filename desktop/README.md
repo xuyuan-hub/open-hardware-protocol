@@ -8,6 +8,14 @@
 
 Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 WinRT PDF 和 GDI 打印。macOS 和 Linux 使用 CUPS。USB 端口只帮助用户区分同型号设备，身份来自[硬件标识](../docs/protocol.md#跨工位硬件标识)。缺少标识、关联冲突或重复时，不按型号或端口猜测。相机和串口设备仅登记并报告在线状态。
 
+## 自动更新
+
+1.2.0 起，桌面客户端启动时检查新版，运行期间每 6 小时检查一次。网络出错时 30 分钟后重试。1.1.0 及更早版本需要手动升级一次。请等打印结束后退出旧程序，安装并启动新版。打开「发现本机设备」，看到「已开启自动更新」即已生效。
+
+客户端通过 HTTPS 获取校园站的签名清单。程序使用内置公钥验证 Ed25519 签名，按平台选择文件并核对 SHA-256。只接受更高的正式版本。新程序放在当前用户登记目录的 `updates` 子目录，不覆盖系统安装文件。每次启动都会重新验证缓存。
+
+设备选择码有效期间、接入申请待确认、打印任务执行中或还有回执未提交时，客户端会等到空闲再切换。启动器确认新进程能监听本机接口且版本正确后才允许领取任务。启动失败时会跳过该版本并尝试上次可用的程序。断网时可继续使用本机版本。独立 MCP 网关、命令行工位和系统打印驱动由各自的管理员维护。
+
 ## 网页接口
 
 客户端只监听 `127.0.0.1:18764`。网页不传登录凭据。来自 `https://scientex.cn` 的请求使用 POST 和请求头 `X-Scientex-OHP: 1`，请求体为空。校园站 `https://tslab.sjtu.edu.cn` 由用户点击打开本机 `GET /` 窗口，双方检查来源和窗口，通过 [bridge.html](src/bridge.html) 完成一次请求。
@@ -18,7 +26,7 @@ Windows 使用系统 PowerShell 读取在线 PnP 设备和队列映射，使用 
 | `POST /v1/printers` | 返回需要手动配对的打印队列。 |
 | `POST /v1/connect/{token}` | 重新核对选中设备。自动接入返回 `ticket`，浏览器登录后提交申请。手动配对须加 `X-OHP-Pair` 一次性码，成功返回 `{"paired":true}`。 |
 
-列表包含客户端版本 `version`、发现库版本 `ohpVersion` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
+列表包含客户端版本 `version`、发现库版本 `ohpVersion`、自动更新状态 `autoUpdate` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
 
 ## 接入和打印
 
@@ -47,3 +55,9 @@ bash package.sh dist
 ```
 
 打包生成 `Scientex-OHP-Setup-x64.exe`、`Scientex-OHP-macOS.zip` 和 `scientex-ohp-amd64.deb`。macOS 使用 [mac-fat.rs](mac-fat.rs) 合并两个架构。可在 macOS 签名机上设置 `MAC_SIGN_IDENTITY`。脚本不会自动办理公证或 Windows 发行商签名。分发前分别检查程序架构、安装权限和浏览器接入。独立工位还可使用[命令行连接程序](legacy/README.md)。
+
+## 发布桌面更新
+
+每次向用户分发新的 OHP 发现库时，同时递增 `desktop/Cargo.toml` 中的客户端版本并更新锁文件。完成四个目标的构建和测试后，在发布机上设置 `OHP_UPDATE_SIGNING_KEY`，指向仓库以外的 Ed25519 私钥文件。使用 OpenSSL 3 和上述打包命令生成安装包及 `dist/ohp/`。私钥必须匹配 `update-key.b64`，缺省时仅生成安装包。妥善备份签名密钥，禁止将其提交到仓库或部署到下载目录。
+
+核对签名和安装包中的可执行文件，先发布三个平台的版本文件，再发布 `stable.json`，也可以将整套文件原子发布到校园站 `/inventory/downloads/`。客户端从 `ohp/stable.json` 读取清单。已发布的版本号不得复用。修复故障版本时发布更高版本并验证自动切换。独立网关的版本标签不会触发桌面更新。

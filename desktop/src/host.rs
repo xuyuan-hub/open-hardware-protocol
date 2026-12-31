@@ -6,6 +6,12 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub const CURL: &str = if cfg!(windows) {
+    r"C:\Windows\System32\curl.exe"
+} else {
+    "/usr/bin/curl"
+};
+
 // Only these display fields belong to an application for registration.
 pub fn descriptor(device: &Device) -> Value {
     json!({"kind":device.kind,"model":device.model})

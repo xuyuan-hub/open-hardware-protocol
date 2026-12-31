@@ -9,6 +9,7 @@ mod platform;
 mod platform;
 
 mod relay;
+mod update;
 use anyhow::{Context, Result, ensure};
 use relay::{State, Status};
 use serde_json::{Value, json};
@@ -37,7 +38,7 @@ impl Local {
     fn listing(&mut self, manual: bool, scan: Result<Inventory>) -> Value {
         self.selected
             .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(300));
-        let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"devices":[]});
+        let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":true,"devices":[]});
         let Ok(inventory) = scan else {
             reply["issue"] = json!("scan_failed");
             return reply;
@@ -199,31 +200,31 @@ fn handle(mut stream: TcpStream, local: &mut Local) -> Result<()> {
 
 fn main() -> Result<()> {
     let arg = std::env::args().nth(1);
-    if arg.as_deref() == Some("--version") {
-        println!(
-            "Scientex OHP {} · OHP {}",
-            env!("CARGO_PKG_VERSION"),
-            ohp_discovery::VERSION
-        );
-        return Ok(());
+    let root = relay::directory()?;
+    let updates = root.join("updates");
+    match arg.as_deref() {
+        Some("--version") => {
+            println!("{}", update::version(&updates));
+            return Ok(());
+        }
+        Some("--worker") => (),
+        other => return update::launch(&updates, other != Some("--background")),
     }
-    let listener = TcpListener::bind(HOST);
-    if arg.as_deref() != Some("--background") {
-        platform::open(PAGE)
-    }
-    let Ok(listener) = listener else {
-        return Ok(());
-    };
+    let listener = TcpListener::bind(HOST)?;
+    let entries = std::fs::read_dir(&root)?;
+    update::ready(&std::env::args().nth(2).context("version")?)?;
     let mut local = Local::default();
-    for f in std::fs::read_dir(relay::directory()?)?.flatten() {
+    for f in entries.flatten() {
         if f.path().extension().is_some_and(|ext| ext == "json")
             && let Ok((key, state)) = relay::resume(&f.path())
         {
             local.workers.insert(key, state);
         }
     }
+    let local = std::sync::Arc::new(std::sync::Mutex::new(local));
+    update::monitor(root, local.clone());
     for stream in listener.incoming().flatten() {
-        let _ = handle(stream, &mut local);
+        let _ = handle(stream, &mut local.lock().unwrap());
     }
     Ok(())
 }
