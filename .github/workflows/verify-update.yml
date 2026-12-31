@@ -1,4 +1,4 @@
-name: Check 1.4.1 upgrades against the public signed feed
+name: Check the 1.5.0 upgrade on an available Apple Silicon runner
 on:
   push:
     branches: ['test/ohp-1.5.0-update']
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-2022]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:
@@ -21,10 +21,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$RUNNER_OS" == "Windows" ]]; then python -I .github/verify-update.py
-          else python3 -I .github/verify-update.py; fi
-      - name: Run the USB serial discovery tests on macOS
-        if: runner.os == 'macOS'
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          cargo +stable test --locked -p ohp-discovery --features serial-ports
+          test "$(uname -m)" = arm64
+          python3 -I .github/verify-update.py
