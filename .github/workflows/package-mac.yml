@@ -1,0 +1,56 @@
+name: Package tested Mac client on macOS 15
+on:
+  push:
+    branches: ['release/desktop-v1.6.0-package']
+permissions:
+  contents: read
+env:
+  OHP_DISTRIBUTION: ${{ github.workspace }}/desktop/distributions/scientex.json
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1cc85aa2e6e011d593d89bd801011995648a590a
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          run-id: 52944192899
+          github-token: ${{ github.token }}
+          path: slices
+          pattern: '*-apple-darwin'
+      - name: Verify the universal app, both commands and the MCP handshake
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/target/desktop"
+          mkdir -p dist
+          for arch in x86_64 aarch64; do
+            path="$CARGO_TARGET_DIR/$arch-apple-darwin/release"
+            mkdir -p "$path"
+            install -m755 "slices/$arch-apple-darwin/scientex-ohp" "$path/scientex-ohp"
+          done
+          rustup toolchain install stable --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=stable
+          bash desktop/package.sh "$PWD/dist" --mac-only
+          bash desktop/check-macos.sh "$PWD/dist/Scientex-OHP-macOS.zip"
+          cd dist
+          shasum -a 256 Scientex-OHP-macOS.zip >SHA256SUMS
+      - name: Publish the tested Mac client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "1cc85aa2e6e011d593d89bd801011995648a590a"
+          if gh release view desktop-v1.6.0 >/dev/null 2>&1; then
+            echo "Already published"
+            exit 0
+          fi
+          gh release create desktop-v1.6.0 --target "1cc85aa2e6e011d593d89bd801011995648a590a" --latest=false \
+            --title "Scientex OHP 1.6.0 · macOS" \
+            --notes-file .github/desktop-1.6.0.md \
+            dist/Scientex-OHP-macOS.zip dist/SHA256SUMS
