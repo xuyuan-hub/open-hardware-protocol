@@ -4,7 +4,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scientex OHP</title>
 <style nonce="NONCE">
-body{font:15px system-ui;margin:2rem;color:#18314b}strong{color:#0067bc}
+body{font:15px/1.6 system-ui;margin:2rem;color:#18314b;overflow-wrap:anywhere}
+strong{color:#0067bc}button{border:1px solid #abc;border-radius:6px;font:inherit;background:white;color:inherit;padding:.45rem .85rem;cursor:pointer}
+[role=status]{white-space:pre-line}
 </style>
 <strong>Scientex OHP</strong>
 <p>正在连接本机设备，请稍候…</p>
@@ -36,6 +38,32 @@ if (window.opener) {
   window.opener.postMessage({ready: true}, campus)
 } else {
   document.querySelector("p").textContent = "请在 Scientex 的设备管理中点击「发现本机设备」。"
+  const check = document.createElement("button")
+  const result = document.createElement("p")
+  result.setAttribute("role", "status")
+  check.textContent = "检查本机 USB 串口"
+  check.addEventListener("click", async () => {
+    check.disabled = true
+    result.textContent = "正在检查本机 USB 设备…"
+    try {
+      const response = await fetch("/v1/discover", {
+        method: "POST", headers: {"X-Scientex-OHP": "1"}, credentials: "omit", redirect: "error"
+      })
+      const data = await response.json()
+      if (!response.ok || data.issue === "scan_failed") throw new Error()
+      const ports = (data.localSerial || []).map(port =>
+        [port.model, port.usbId, port.serialPort || "系统尚未分配串口"].filter(Boolean).join(" · ")
+      )
+      result.textContent = ports.length
+        ? ports.join("\n") + "\n以上转接器没有可用的 USB 序列号，仅供本机使用。"
+        : "本次未发现缺少序列号的 USB 串口。"
+    } catch {
+      result.textContent = "无法读取本机设备列表，请检查 OHP 客户端。"
+    } finally {
+      check.disabled = false
+    }
+  })
+  if (navigator.platform.startsWith("Mac")) document.body.append(check, result)
 }
 </script>
 </html>

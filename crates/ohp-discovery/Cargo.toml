@@ -19,6 +19,7 @@ serialport = { version = "4", default-features = false, optional = true }
 serde_json = "1"
 
 [dev-dependencies]
+plist = "1"
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]

@@ -93,18 +93,26 @@ pub fn queues() -> Result<String> {
 
 /// Host-only inventory. This is not a network scan or an MCP catalog extension.
 pub fn discover() -> Result<Value> {
-    let inventory = ohp_discovery::discover()?;
+    let (inventory, local_serial) = ohp_discovery::discover_with_local_serial()?;
     let devices: Vec<_> = inventory
         .devices
         .iter()
         .map(|d| {
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "kind":d.kind, "model":d.model, "hardware_id":d.hardware_id(),
                 "queue":d.queue, "ready":d.ready, "port":d.usb_port
-            })
+            });
+            if let Some(code) = &d.usb_code {
+                entry["usb_id"] = serde_json::json!(code);
+            }
+            entry
         })
         .collect();
-    Ok(
-        serde_json::json!({"version":ohp_discovery::VERSION, "devices":devices, "identity_conflict":inventory.identity_conflict}),
-    )
+    let mut result = serde_json::json!({
+        "version":ohp_discovery::VERSION, "devices":devices, "identity_conflict":inventory.identity_conflict
+    });
+    if !local_serial.is_empty() {
+        result["local_serial"] = serde_json::json!(local_serial);
+    }
+    Ok(result)
 }

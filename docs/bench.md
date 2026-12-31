@@ -42,6 +42,7 @@ macOS、Linux 上的 CUPS 和各平台的串口驱动由 Rust 直接调用。mac
 - 每项包含 `kind`、`model`、`ready`、`hardware_id`、`queue` 和 `port`。同型号打印机可按当前 USB 端口区分。更换接口后，身份仍取决于可验证的硬件序列号。
 - `hardware_id` 为空的队列需要手动确认。重复的标识会从清单中排除，并设置 `identity_conflict`。读取失败时命令以非零状态退出。
 - USB 串口没有可靠序列号时也会列出，`hardware_id` 为空，`port` 只表示本机端口。macOS 只列出 `cu.` 端口，避免 `tty.` 别名重复。识别到串口不能证明所接仪器的型号或读数正常。
+- 端口有 USB 厂商和产品代码时，`usb_id` 会显示该型号代码。macOS 检测到缺少有效序列号的 USB 串口转接器时，另列 `local_serial`，例如 `["067b:2303"]`。每项只含厂商和产品代码，同型号可以重复。通过 `open-hardware-local ports` 核对实际端口。Rust 可调用 `ohp_discovery::discover_with_local_serial()?` 同时取得设备清单和这组提示。
 - 清单仅供本机使用。对外只提交用户选中的必要字段。工位 MCP 的 `discover_devices` 仍只查询配置中的设备。
 
 Rust 客户端可直接依赖同一仓库的库。应用无需启动网关进程或安装 Python 即可发现设备。

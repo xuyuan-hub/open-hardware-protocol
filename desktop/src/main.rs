@@ -37,7 +37,11 @@ impl Local {
             .map(|v| v.lock().unwrap().clone())
             .unwrap_or_default()
     }
+    #[cfg(test)]
     fn listing(&mut self, manual: bool, scan: Result<Inventory>) -> Value {
+        self.discovery_reply(manual, scan.map(|items| (items, Vec::new())))
+    }
+    fn discovery_reply(&mut self, manual: bool, scan: Result<(Inventory, Vec<String>)>) -> Value {
         self.selected
             .retain(|_, (_, t)| t.elapsed() < Duration::from_secs(300));
         let mut reply = json!({"version":env!("CARGO_PKG_VERSION"),"ohpVersion":ohp_discovery::VERSION,"autoUpdate":true,"devices":[]});
@@ -45,7 +49,7 @@ impl Local {
         {
             reply["managedGateway"] = json!(true);
         }
-        let Ok(inventory) = scan else {
+        let Ok((inventory, mut adapters)) = scan else {
             reply["issue"] = json!("scan_failed");
             return reply;
         };
@@ -69,6 +73,14 @@ impl Local {
                 }
                 if device.hardware_id().is_none() {
                     // Local port labels are not transferable identities or pairing tokens.
+                    if let Some(code) = device.usb_code {
+                        // Both IOKit and the serial driver can report the same adapter.
+                        // Consume one observation only, as two adapters can share a VID:PID.
+                        if let Some(i) = adapters.iter().position(|item| *item == code) {
+                            adapters.remove(i);
+                        }
+                        entry["usbId"] = json!(code);
+                    }
                     local_serial.push(entry);
                     continue;
                 }
@@ -80,6 +92,12 @@ impl Local {
             entry["connected"] = json!(matches!(self.state(&device.id), State::Connected));
             self.selected.insert(token, (device.id, Instant::now()));
             items.push(entry);
+        }
+        if !manual {
+            for code in adapters {
+                let model = ohp_discovery::Device::serial_model(&code, "USB 转串口");
+                local_serial.push(json!({"kind":"serial","model":model,"usbId":code}));
+            }
         }
         if !local_serial.is_empty() {
             reply["localSerial"] = json!(local_serial);
@@ -93,7 +111,10 @@ impl Local {
     fn request(&mut self, path: &str, code: Option<&str>) -> Result<Value> {
         if matches!(path, "/v1/discover" | "/v1/printers") {
             ensure!(code.is_none());
-            return Ok(self.listing(path == "/v1/printers", ohp_discovery::discover()));
+            return Ok(self.discovery_reply(
+                path == "/v1/printers",
+                ohp_discovery::discover_with_local_serial(),
+            ));
         }
         let token = path.strip_prefix("/v1/connect/").context("path")?;
         let (id, when) = self.selected.get(token).context("selection")?.clone();
@@ -320,6 +341,56 @@ mod tests {
         assert!(found.get("localSerial").is_none());
     }
 
+    #[test]
+    fn unnumbered_adapters_are_never_registered_or_offered_as_printers() {
+        let mut local = Local::default();
+        let sample = || Ok((Inventory::new(vec![]), vec!["067b:2303".into()]));
+        let reply = local.discovery_reply(false, sample());
+        assert_eq!(
+            reply["localSerial"],
+            json!([{"kind":"serial","model":"PL2303 USB 转串口","usbId":"067b:2303"}])
+        );
+        assert_eq!(reply["devices"], json!([]));
+        assert!(reply.get("manualUsb").is_none());
+        let printers = local.discovery_reply(true, sample());
+        assert!(printers.get("localSerial").is_none());
+        assert_eq!(printers["devices"], json!([]));
+        assert!(local.selected.is_empty());
+    }
+
+    #[test]
+    fn one_diagnostic_per_adapter_even_with_matching_port_and_identical_models() {
+        let mut local = Local::default();
+        let mut port = Device::new(
+            "port:/dev/cu.usbserial-140".into(),
+            "serial",
+            "PL2303 USB 转串口",
+            "",
+            true,
+        );
+        port.usb_port = Some("/dev/cu.usbserial-140".into());
+        port.usb_code = Some("067b:2303".into());
+        for n in [1, 2] {
+            let result = local.discovery_reply(
+                false,
+                Ok((
+                    Inventory::new(vec![port.clone()]),
+                    vec!["067b:2303".into(); n],
+                )),
+            );
+            let list = result["localSerial"].as_array().unwrap();
+            assert_eq!(list.len(), n);
+            assert_eq!(list[0]["serialPort"], "/dev/cu.usbserial-140");
+            assert!(
+                list.iter()
+                    .all(|p| p["usbId"] == "067b:2303" && p.get("token").is_none())
+            );
+            if n == 2 {
+                assert!(list[1].get("serialPort").is_none());
+            }
+            assert!(local.selected.is_empty());
+        }
+    }
     #[test]
     fn manual_queue_is_only_returned_to_the_pairing_dialog() {
         let mut local = Local::default();

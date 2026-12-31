@@ -45,6 +45,10 @@ printf '%s' "$HOME/.scientex-hardware/ohp/bin/open-hardware" | pbcopy
 
 列表包含客户端版本 `version`、发现库版本 `ohpVersion`、自动更新状态 `autoUpdate` 和 `devices`。每个条目有 `kind`、`model`、`connected`、五分钟有效的 `token`，Windows 打印机还可有 `port`，串口可有 `serialPort`。`managedGateway` 表示客户端已安装并管理两个网关命令。扫描失败时 `issue` 为 `scan_failed`，重复身份会被排除并返回 `identity_conflict`。原始 USB 序列号留在电脑上。
 
+在 Mac 上直接打开 `http://127.0.0.1:18764/`，点击「检查本机 USB 串口」。发现过程不会打开串口，无法据此判断转接器另一端是否接了电子秤。
+
+`localSerial` 沿用客户端 1.3.0 的对象数组。每项包含 `kind` 和 `model`，另有本机端口 `serialPort` 或厂商和产品代码 `usbId`，例如 `067b:2303`。系统尚未提供串口时也会列出转接器。两个同型号转接器可以共用一个代码。网页只在本机展示这些信息，不会提交接入申请。
+
 ## 接入和打印
 
 [客户端](src/relay.rs)使用系统 curl 向校园站的 `/inventory/api/v1/hardware/v2/` 发起 HTTPS 请求。每个设备使用独立工位凭据。`register` 提交所选设备，`poll` 报告实际连接，`receipt` 返回打印结果。服务器负责申请人身份、管理员审批、设备编号和派单。十分钟内未确认的申请会失效，授权前不能领任务。

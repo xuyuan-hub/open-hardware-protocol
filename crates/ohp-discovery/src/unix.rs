@@ -15,6 +15,7 @@ fn kind(class: u64, model: &str) -> Option<&'static str> {
             "ch340",
             "cp210",
             "ft232",
+            "pl2303",
         ]
         .iter()
         .any(|v| model.to_ascii_lowercase().contains(v)) =>
@@ -32,7 +33,7 @@ struct Usb {
     classes: Vec<u64>,
 }
 #[cfg(target_os = "linux")]
-fn devices() -> Result<Vec<Usb>> {
+fn devices() -> Result<(Vec<Usb>, Vec<String>)> {
     use std::fs;
     let mut out = vec![];
     for entry in fs::read_dir("/sys/bus/usb/devices")?.flatten() {
@@ -68,26 +69,44 @@ fn devices() -> Result<Vec<Usb>> {
             classes,
         })
     }
-    Ok(out)
+    Ok((out, Vec::new()))
 }
 
 #[cfg(target_os = "macos")]
-fn devices() -> Result<Vec<Usb>> {
+fn devices() -> Result<(Vec<Usb>, Vec<String>)> {
+    // Include interface properties, but do not dump unrelated driver subtrees.
+    let bytes = run(Command::new("/usr/sbin/ioreg").args([
+        "-a",
+        "-r",
+        "-c",
+        "IOUSBHostDevice",
+        "-l",
+        "-d",
+        "2",
+    ]))?;
+    mac_devices(&bytes)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_devices(bytes: &[u8]) -> Result<(Vec<Usb>, Vec<String>)> {
     use plist::Value;
-    let bytes = run(Command::new("/usr/sbin/ioreg").args(["-a", "-r", "-c", "IOUSBHostDevice"]))?;
-    let tree = Value::from_reader_xml(&bytes[..])?;
+    let tree = Value::from_reader_xml(bytes)?;
     let mut stack: Vec<_> = tree.as_array().into_iter().flatten().collect();
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
+    let mut local_serial = vec![];
     while let Some(n) = stack.pop() {
         let Some(d) = n.as_dictionary() else { continue };
+        // With -l an interface may repeat all of its parent's USB properties.
+        if d.contains_key("bInterfaceClass") {
+            continue;
+        }
         if let Some(key) = d
             .get("IORegistryEntryID")
             .and_then(Value::as_unsigned_integer)
+            && !seen.insert(key)
         {
-            if !seen.insert(key) {
-                continue;
-            }
+            continue;
         }
         let children = d.get("IORegistryEntryChildren").and_then(Value::as_array);
         stack.extend(children.into_iter().flatten());
@@ -97,10 +116,7 @@ fn devices() -> Result<Vec<Usb>> {
         let (Some(v), Some(p)) = (num("idVendor"), num("idProduct")) else {
             continue;
         };
-        let Some(id) = usb(v, p, serial) else {
-            continue;
-        };
-        let classes = children
+        let classes: Vec<_> = children
             .into_iter()
             .flatten()
             .filter_map(|i| {
@@ -109,14 +125,26 @@ fn devices() -> Result<Vec<Usb>> {
                     .as_unsigned_integer()
             })
             .collect();
+        let model = text("USB Product Name");
+        let Some(id) = usb(v, p, serial) else {
+            if v != 0
+                && !classes.contains(&7)
+                && (classes.iter().any(|&i| kind(i, model) == Some("serial"))
+                    || ((v, p) == (0x067b, 0x2303) && classes.contains(&255)))
+            {
+                local_serial.push(format!("{v:04x}:{p:04x}"));
+            }
+            continue;
+        };
         out.push(Usb {
             id,
             serial: serial.into(),
-            model: text("USB Product Name").into(),
+            model: model.into(),
             classes,
         })
     }
-    Ok(out)
+    local_serial.sort_unstable();
+    Ok((out, local_serial))
 }
 // Some adapters (including PL2303) have no usable USB serial number.
 // Only expose callout nodes. A port is never a portable hardware ID.
@@ -133,13 +161,14 @@ fn unix_serial(path: &str, adapter: Option<Adapter<'_>>) -> Option<Device> {
     {
         return None;
     }
+    let code =
+        adapter.and_then(|(vid, pid, ..)| (vid != 0).then(|| format!("{vid:04x}:{pid:04x}")));
     let (id, model) = match adapter {
         Some((vid, pid, serial, model)) => {
-            let description = if (vid, pid) == (0x067b, 0x2303) {
-                "PL2303 USB 转串口"
-            } else {
-                model.filter(|s| !s.trim().is_empty()).unwrap_or("USB 串口")
-            };
+            let description = Device::serial_model(
+                code.as_deref().unwrap_or_default(),
+                model.filter(|s| !s.trim().is_empty()).unwrap_or("USB 串口"),
+            );
             (serial.and_then(|sn| usb(vid, pid, sn)), description)
         }
         // Some macOS drivers expose the port but no USB parent to IOKit.
@@ -159,6 +188,7 @@ fn unix_serial(path: &str, adapter: Option<Adapter<'_>>) -> Option<Device> {
         true,
     );
     device.usb_port = Some(path.to_owned());
+    device.usb_code = code;
     Some(device)
 }
 
@@ -274,11 +304,11 @@ fn printer(queue: &str, uri: &str, options: &str, connected: &[Usb]) -> Option<D
         ready,
     ))
 }
-pub fn scan() -> Result<Vec<Device>> {
+pub fn scan() -> Result<(Vec<Device>, Vec<String>)> {
     let ports = serial_devices();
-    let attached = match devices() {
+    let (attached, local_serial) = match devices() {
         Ok(usb) => usb,
-        Err(_) if ports.as_ref().is_ok_and(|ports| !ports.is_empty()) => Vec::new(),
+        Err(_) if ports.as_ref().is_ok_and(|ports| !ports.is_empty()) => Default::default(),
         Err(e) => return Err(e),
     };
     let mut out = vec![];
@@ -317,7 +347,7 @@ pub fn scan() -> Result<Vec<Device>> {
     }
     let ports = match ports {
         Ok(ports) => ports,
-        Err(_) if !attached.is_empty() || !out.is_empty() => Vec::new(),
+        Err(_) if !attached.is_empty() || !out.is_empty() || !local_serial.is_empty() => Vec::new(),
         Err(e) => return Err(e),
     };
     for dev in attached {
@@ -332,12 +362,56 @@ pub fn scan() -> Result<Vec<Device>> {
         }
     }
     out.extend(ports);
-    Ok(out)
+    Ok((out, local_serial))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mac_serial_diagnostics_are_per_adapter_not_per_interface() {
+        let adapter = |key: u64, class: u8, serial: &str| {
+            format!(
+                r#"<dict>
+            <key>IORegistryEntryID</key><integer>{key}</integer>
+            <key>idVendor</key><integer>1659</integer>
+            <key>idProduct</key><integer>8963</integer>
+            <key>USB Product Name</key><string>USB-Serial Controller D</string>
+            {serial}
+            <key>IORegistryEntryChildren</key><array><dict>
+                <key>bInterfaceClass</key><integer>{class}</integer>
+                <key>idVendor</key><integer>1659</integer>
+                <key>idProduct</key><integer>8963</integer>
+                {serial}
+            </dict></array>
+        </dict>"#
+            )
+        };
+        let fixture = [
+            adapter(1, 255, ""),
+            adapter(1, 255, ""),
+            adapter(
+                2,
+                255,
+                "<key>USB Serial Number</key><string>00000000</string>",
+            ),
+            adapter(
+                3,
+                255,
+                "<key>USB Serial Number</key><string>ZX-1902</string>",
+            ),
+            adapter(4, 7, ""),
+            adapter(5, 3, ""),
+        ]
+        .join("");
+        let xml = format!(r#"<plist version="1.0"><array>{fixture}</array></plist>"#);
+        let (identified, local_serial) = mac_devices(xml.as_bytes()).unwrap();
+        assert_eq!(local_serial, ["067b:2303", "067b:2303"]);
+        assert_eq!(identified.len(), 1);
+        assert_eq!(identified[0].id, usb(0x067b, 0x2303, "ZX-1902").unwrap());
+        assert_eq!(identified[0].classes, [255]);
+    }
+
     #[test]
     fn mac_callout_is_visible_without_inventing_a_usb_identity() {
         let port = "/dev/cu.usbserial-140";
@@ -345,6 +419,7 @@ mod tests {
             let d = unix_serial(port, Some((0x067b, 0x2303, sn, None))).unwrap();
             assert_eq!(d.kind, "serial");
             assert!(d.model.contains("PL2303"));
+            assert_eq!(d.usb_code.as_deref(), Some("067b:2303"));
             assert_eq!(d.usb_port.as_deref(), Some(port));
             assert!(d.hardware_id().is_none());
             assert!(!d.manual_only());

@@ -26,6 +26,8 @@ pub struct Device {
     uri: Option<String>,
     // Only shown in the local chooser. Never part of a registration or identity.
     pub usb_port: Option<String>,
+    /// Local USB vendor and product code (VID:PID). Never a device identity.
+    pub usb_code: Option<String>,
 }
 impl Device {
     pub fn new(id: String, kind: &'static str, model: &str, queue: &str, ready: bool) -> Self {
@@ -43,6 +45,15 @@ impl Device {
             ready,
             uri: None,
             usb_port: None,
+            usb_code: None,
+        }
+    }
+    /// Display a known adapter by model without inferring the connected instrument.
+    pub fn serial_model<'a>(code: &str, fallback: &'a str) -> &'a str {
+        if code == "067b:2303" {
+            "PL2303 USB 转串口"
+        } else {
+            fallback
         }
     }
     // A local selector is not a hardware identity.
@@ -100,11 +111,18 @@ impl Inventory {
 }
 
 pub fn discover() -> Result<Inventory> {
+    Ok(discover_with_local_serial()?.0)
+}
+
+/// Also report unidentifiable USB serial adapters as local diagnostics.
+/// Each entry is a VID:PID, never a selector or a hardware identifier.
+/// Two identical adapters may legitimately return the same string twice.
+pub fn discover_with_local_serial() -> Result<(Inventory, Vec<String>)> {
     #[cfg(windows)]
-    let devices = windows::scan()?;
+    let (devices, local_serial) = (windows::scan()?, Vec::new());
     #[cfg(unix)]
-    let devices = unix::scan()?;
-    Ok(Inventory::new(devices))
+    let (devices, local_serial) = unix::scan()?;
+    Ok((Inventory::new(devices), local_serial))
 }
 
 // Drain output concurrently so long driver lists cannot fill a pipe and stall discovery.
