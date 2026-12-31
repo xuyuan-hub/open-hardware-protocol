@@ -81,7 +81,8 @@ def run(home):
     cache = root / "updates/1.4.1"
     curl = r"C:\Windows\System32\curl.exe" if windows else "/usr/bin/curl"
     subprocess.run([curl, "-q", "-fsS", "--max-time", "60", "--retry", "2",
-                    "--proto", "=https", url, "-o", str(launcher)], check=True)
+                    "--proto", "=https", url, "-o", str(launcher),
+                    "-w","Launcher DNS=%{time_namelookup} TCP=%{time_connect} TLS=%{time_appconnect} total=%{time_total}\\n"], check=True)
     verify(launcher, old)
     launcher.chmod(0o700)
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE",
@@ -118,10 +119,10 @@ def run(home):
                     raise RuntimeError("update was cached but did not start")
                 # Check the same public feed separately. Do not populate any launcher cache.
                 for part in ["stable.json","scientex-ohp-1.4.1-"+platform+".bin"]:
-                    subprocess.run([curl, "-q", "-fsS", "--connect-timeout","6","--max-time","60",
+                    subprocess.run([curl, "-q", "-fsS", "--connect-timeout","24","--max-time","60",
                                     "--proto","=https","-H","Cache-Control: no-cache",
                                     "https://tslab.sjtu.edu.cn/inventory/downloads/ohp/"+part, "-o",os.devnull,
-                                    "-w", part+" status=%{http_code} bytes=%{size_download} seconds=%{time_total}\\n"],env=env)
+                                    "-w", part+" status=%{http_code} bytes=%{size_download} DNS=%{time_namelookup} TCP=%{time_connect} TLS=%{time_appconnect} total=%{time_total}\\n"],env=env)
                 raise TimeoutError("no update in the cache after 92 seconds")
         finally:
             proc.terminate()
