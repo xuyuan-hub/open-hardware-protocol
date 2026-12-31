@@ -1,0 +1,57 @@
+name: Verify and release the universal Mac client from both native builds
+on:
+  push:
+    branches: ['release/desktop-v1.3.0-native']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'xuyuan-hub/open-hardware-protocol'
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 5076bea424fcd36468961e32ce8f5d27457129be
+          persist-credentials: false
+      - name: Verify the source revision and the two successful native builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5076bea424fcd36468961e32ce8f5d27457129be"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52919284106" | jq -e '.head_sha == "552a284ce097bb158a19780f9d0612ff0831e049" and .conclusion == "success" and .head_branch == "test/desktop-1.3.0-native"'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: slices
+          pattern: '*-apple-darwin'
+          run-id: 52919284106
+          github-token: ${{ github.token }}
+      - name: Verify the universal app, both commands and the MCP handshake
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/target/desktop"
+          mkdir -p dist
+          for arch in x86_64 aarch64; do
+            path="$CARGO_TARGET_DIR/$arch-apple-darwin/release"
+            mkdir -p "$path"
+            install -m755 "slices/$arch-apple-darwin/scientex-ohp" "$path/scientex-ohp"
+          done
+          rustup toolchain install stable --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=stable
+          bash desktop/package.sh "$PWD/dist" --mac-only
+          bash desktop/check-macos.sh "$PWD/dist/Scientex-OHP-macOS.zip"
+          cd dist
+          shasum -a 256 Scientex-OHP-macOS.zip >SHA256SUMS
+      - name: Publish the tested Mac client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view desktop-v1.3.0 >/dev/null 2>&1; then exit 0; fi
+          gh release create desktop-v1.3.0 --target "5076bea424fcd36468961e32ce8f5d27457129be" --latest=false \
+            --title "Scientex OHP 1.3.0 · macOS" \
+            --notes-file .github/desktop-1.3.0.md \
+            dist/Scientex-OHP-macOS.zip dist/SHA256SUMS
