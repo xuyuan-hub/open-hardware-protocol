@@ -38,7 +38,7 @@ print(json.dumps(dict(protocol="open-hardware-protocol/2.0", id=str(uuid.uuid4()
 
 ## 扩展设备
 
-在 OHP 设置中为已批准的串口选择连续称重、发送 R 读取或扫码。相机须在本机明确授权并绑定操作系统相机标识，使用本机相机后端。照片留在工位，返回文件引用。修改授权会递增修订号。
+从桌面端 1.7 起，可在[登记时选择串口用途](desktop-bridge.md#登记时选择串口用途)，也可以在本机设置里修改。相机须在本机明确授权并绑定操作系统相机标识，使用本机相机后端。照片留在工位，返回文件引用。修改授权会递增修订号。
 
 第三方本地驱动可用 `driver: "adapter"`。在设备的本地配置中提供 `program_env`（值为存放绝对程序路径的环境变量名）、`timeout_ms`（100 至 30000）、完整 [capability](../schemas/capability.schema.json) 和 `permit`。查询用 `query/read` 和 `["read"]`，动作使用 `action`、非只读副作用和 `["execute"]`。仅支持单设备、不可取消的功能，禁止覆盖内置名称。扩展程序由工位所有者安装和信任，以相同用户运行，路径与参数不能由平台指定。程序从标准输入读取 `protocol,target_id,revision,name,request_id,params` 组成的 JSON 对象，只向标准输出写符合 outputSchema 的结果对象，最多 64 KiB。返回非零退出码或超时后按不确定结果处理动作。不要输出主机路径或凭据。
 

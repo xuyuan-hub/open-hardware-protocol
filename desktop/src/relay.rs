@@ -60,14 +60,20 @@ pub fn write(path: &Path, data: &Value) -> Result<()> {
     Ok(())
 }
 
+pub fn valid_agent(agent: &str) -> bool {
+    agent.len() == 30
+        && agent.starts_with("relay-")
+        && agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn registration(root: &Path, uid: &str) -> PathBuf {
+    root.join(format!("{:x}.json", Sha256::digest(uid.as_bytes())))
+}
+
 fn post(server: &Endpoint, auth: &Value, route: &str, payload: Value) -> Result<Value> {
     let agent = auth["agent"].as_str().context("agent")?;
     let key = auth["key"].as_str().context("key")?;
-    ensure!(
-        agent.len() == 30
-            && agent.starts_with("relay-")
-            && agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
-    );
+    ensure!(valid_agent(agent));
     ensure!(
         key.len() == 43
             && key
@@ -181,6 +187,16 @@ pub fn request(
     ensure!(ticket.len() == 32 && ticket.bytes().all(|b| b.is_ascii_hexdigit()));
     Ok((auth, Some(ticket.into())))
 }
+// Until approval both the registration and the local choice exist only in memory.
+pub fn persist_approved(root: &Path, file: &Path, auth: &mut Value) -> Result<()> {
+    if let Some(choice) = auth.get("initial_access") {
+        ensure!(auth["kind"] == "serial" && auth["peripheral"].as_u64().is_some_and(|n| n > 0));
+        crate::settings::save_permission(root, auth, choice, &Value::Null)?;
+        auth.as_object_mut().unwrap().remove("initial_access");
+    }
+    write(file, auth)
+}
+
 // Hold a shared guard from polling to saving the receipt. Updating requires exclusive access.
 pub static ACTIVITY: std::sync::RwLock<()> = std::sync::RwLock::new(());
 pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
@@ -190,17 +206,13 @@ pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
         let Ok(uid) = auth["uid"].as_str().context("no device").map(str::to_owned) else {
             return;
         };
-        let stem = format!("{:x}", Sha256::digest(uid.as_bytes()));
-        let file = root.join(format!("{stem}.json"));
-        let receipt = root.join(format!("{stem}.receipt"));
+        let file = registration(&root, &uid);
+        let receipt = file.with_extension("receipt");
         let start = Instant::now();
         let Ok(agent) = auth["agent"].as_str().context("agent") else {
             return;
         };
-        if agent.len() != 30
-            || !agent.starts_with("relay-")
-            || !agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
-        {
+        if !valid_agent(agent) {
             return;
         }
         let mut link = bridge::Link::new(&root.join(agent));
@@ -212,7 +224,7 @@ pub fn spawn(server: &Endpoint, root: &Path, mut auth: Value, status: Status) {
             }
             let mut tick = || -> Result<bool> {
                 if approved && !saved {
-                    write(&file, &auth)?;
+                    persist_approved(&root, &file, &mut auth)?;
                     saved = true;
                     *status.lock().unwrap() = State::Connected;
                 }

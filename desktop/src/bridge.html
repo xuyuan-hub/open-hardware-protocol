@@ -7,15 +7,59 @@
 body{font:15px/1.6 system-ui;margin:2rem;color:#18314b;overflow-wrap:anywhere}
 strong{color:#0067bc}button{border:1px solid #abc;border-radius:6px;font:inherit;background:white;color:inherit;padding:.45rem .85rem;cursor:pointer}
 [role=status]{white-space:pre-line}
+body:has(#modes){margin:1.3rem}
+h1{font-size:19px;margin:0}
+#info{margin:.45rem 0 .9rem;font-size:14px;color:#425770}
+#modes{display:grid;gap:.5rem}
+#modes button{text-align:left;display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:44px;border-color:#c2d2e1}
+#modes button:hover,#modes button:focus-visible{color:#005bb3;border-color:#4281cc;background:#f2f8ff}
+#modes span{color:#426181;font-size:13px}
+#exit{float:right;border:0;padding:4px 10px;font-size:20px;line-height:1.25}
 </style>
 <strong>OHP</strong>
 <p>正在连接本机设备，请稍候…</p>
 <script nonce="NONCE">
 const platforms = TRUSTED_ORIGINS
+function chooseSerial(device, origin) {
+  return new Promise(resolve => {
+    // No values from the opener can choose a mode. A real click is required here.
+    document.body.innerHTML = '<button id="exit" aria-label="取消">×</button><h1>选择设备用途</h1><p id="info"></p><div id="modes"></div>'
+    const info = document.querySelector("#info")
+    const modes = document.querySelector("#modes")
+    const connected = device.connected
+    info.textContent = device.model + " · " + device.serialPort
+    info.append(document.createElement("br"), (connected ? "选择后" : "登记通过后") + "，允许 " + new URL(origin).host + " 按所选方式使用此设备。")
+    const cancel = e => { if (e.key === "Escape") finish(null) }
+    const finish = mode => {
+      document.removeEventListener("keydown", cancel)
+      document.body.textContent = mode ? "正在提交…" : "已取消"
+      resolve(mode)
+    }
+    document.querySelector("#exit").onclick = () => finish(null)
+    document.addEventListener("keydown", cancel)
+    for (const [mode, title, detail] of [
+      ["continuous","电子秤 · 连续输出","自动发送重量"],
+      ["answer","电子秤 · 指令读取","发送 R 后返回重量"],
+      ["scanner","扫码器","读取条码"],
+      ["status",connected ? "仅显示连接状态" : "仅登记设备","不读取数据"]
+    ]) {
+      const button = document.createElement("button")
+      const hint = document.createElement("span")
+      button.textContent = title
+      hint.textContent = connected && device.mode === mode ? "当前设置" : detail
+      button.append(hint)
+      button.onclick = e => { if (e.isTrusted) finish(mode) }
+      modes.append(button)
+    }
+    const note = document.createElement("small")
+    note.textContent = "串口波特率为 9600。不确定时，请先核对设备说明。"
+    modes.append(note)
+  })
+}
 async function receive(event) {
   if (!window.opener || event.source !== window.opener || !platforms.includes(event.origin)) return
   const path = event.data?.path
-  if (typeof path !== "string" || !/^(discover|printers|connect\/[A-Za-z0-9_-]{32})$/.test(path)) return
+  if (typeof path !== "string" || !/^(discover|printers|(?:connect|serial)\/[A-Za-z0-9_-]{32})$/.test(path)) return
   const code = event.data?.code
   const headers = {"X-OHP": "1","X-OHP-Origin":event.origin}
   if (code !== undefined) {
@@ -24,11 +68,24 @@ async function receive(event) {
   }
   window.removeEventListener("message", receive)
   try {
-    const response = await fetch("/v1/" + path, {
-      method: "POST", headers, credentials: "omit", redirect: "error"
-    })
-    const data = await response.json()
-    window.opener.postMessage({ok: response.ok, data}, event.origin)
+    async function post(route) {
+      const response = await fetch("/v1/" + route, {
+        method: "POST", headers, credentials: "omit", redirect: "error"
+      })
+      if (!response.ok) throw Error()
+      return response.json()
+    }
+    let data = await post(path)
+    if (path.startsWith("serial/") && !data.ticket) {
+      const mode = await chooseSerial(data, event.origin)
+      if (!mode) {
+        window.opener?.postMessage({ok:true,data:{cancelled:true}}, event.origin)
+        return
+      }
+      if (!window.opener || window.opener.closed) return
+      data = await post(path + "/" + data.challenge + "/" + mode)
+    }
+    window.opener.postMessage({ok:true, data}, event.origin)
   } catch {
     window.opener?.postMessage({ok: false}, event.origin)
   }

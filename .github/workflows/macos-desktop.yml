@@ -1,7 +1,7 @@
 name: Mac client with the OHP gateway
 on:
   push:
-    branches: ['release/desktop-v1.6.0']
+    branches: ['release/desktop-v1.7.0']
 permissions:
   contents: read
 env:
@@ -36,6 +36,7 @@ jobs:
       - if: matrix.arch == 'aarch64'
         name: Verify macOS serial discovery and PL2303
         run: |
+          cargo +stable test --locked --manifest-path desktop/Cargo.toml
           cargo +stable test --locked --workspace
           python3 tests/conformance.py target/debug/open-hardware --call
           python3 tests/conformance.py python3 examples/independent_scale.py
@@ -92,7 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create desktop-v1.6.0 --target "$GITHUB_SHA" --latest=false \
-            --title "Scientex OHP 1.6.0 · macOS" \
-            --notes-file .github/desktop-1.6.0.md \
+          gh release create desktop-v1.7.0 --target "$GITHUB_SHA" --latest=false \
+            --title "Scientex OHP 1.7.0 · macOS" \
+            --notes-file .github/desktop-1.7.0.md \
             dist/Scientex-OHP-macOS.zip dist/SHA256SUMS

@@ -16,6 +16,29 @@ use std::{
 
 const SESSION: Duration = Duration::from_secs(600);
 
+pub fn save_permission(dir: &Path, auth: &Value, v: &Value, current: &Value) -> Result<Value> {
+    let agent = auth["agent"].as_str().context("agent")?;
+    ensure!(relay::valid_agent(agent) && current.get("driver_config").is_none());
+    let mode = v["mode"].as_str().context("mode")?;
+    ensure!(
+        mode == "status"
+            || (auth["kind"] == "serial" && crate::serial::valid_mode(mode))
+            || (auth["kind"] == "camera"
+                && mode == "camera"
+                && v["source"].as_str().is_some_and(|s| !s.trim().is_empty()
+                    && s.len() <= 256
+                    && !s.contains(char::is_control)))
+    );
+    let revision = current["revision"]
+        .as_u64()
+        .unwrap_or(1)
+        .checked_add(1)
+        .context("revision")?;
+    let next = json!({"agent":agent,"uid":auth["uid"],"revision":revision,"mode":mode,"source":v["source"]});
+    relay::write(&dir.join(agent).with_extension("access"), &next)?;
+    Ok(next)
+}
+
 fn permissions(
     root: &Path,
     active: Option<&Endpoint>,
@@ -48,10 +71,7 @@ fn permissions(
         let (Some(agent), Some(n)) = (auth["agent"].as_str(), auth["peripheral"].as_u64()) else {
             continue;
         };
-        if agent.len() != 30
-            || !agent.starts_with("relay-")
-            || !agent[6..].bytes().all(|b| b.is_ascii_hexdigit())
-        {
+        if !relay::valid_agent(agent) {
             continue;
         }
         let path = dir.join(agent).with_extension("access");
@@ -63,19 +83,7 @@ fn permissions(
             continue;
         }
         if let Some(v) = change.filter(|v| v["agent"] == agent) {
-            let mode = v["mode"].as_str().context("mode")?;
-            ensure!(
-                mode == "status"
-                    || (auth["kind"] == "serial"
-                        && matches!(mode, "continuous" | "answer" | "scanner"))
-                    || (auth["kind"] == "camera"
-                        && mode == "camera"
-                        && v["source"].as_str().is_some_and(|s| !s.trim().is_empty()
-                            && s.len() <= 256
-                            && !s.contains(char::is_control)))
-            );
-            current = json!({"agent":agent,"uid":auth["uid"],"revision":current["revision"].as_u64().unwrap_or(1)+1,"mode":mode,"source":v["source"]});
-            relay::write(&path, &current)?;
+            current = save_permission(&dir, &auth, v, &current)?;
             saved = true;
         }
         entries.push(json!({"agent":agent,"number":n,"kind":auth["kind"],"model":auth["model"],"mode":current["mode"],"source":current["source"]}));

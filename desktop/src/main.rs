@@ -7,6 +7,7 @@ mod gateway;
 #[path = "win_bundle.rs"]
 mod gateway;
 mod host;
+mod serial;
 mod service;
 mod settings;
 use connection::{Connections, DISTRIBUTION, Endpoint};
@@ -37,6 +38,7 @@ struct Local {
     server: Option<Endpoint>,
     selected: HashMap<String, (String, Instant)>,
     workers: HashMap<String, Status>,
+    serial_prompt: Option<serial::Prompt>,
 }
 impl Local {
     fn state(&self, id: &str) -> State {
@@ -88,6 +90,9 @@ impl Local {
             if device.kind == "serial" {
                 if let Some(port) = device.usb_port.as_deref() {
                     entry["serialPort"] = json!(port);
+                    if device.ready && entry.get("token").is_some() {
+                        entry["serialAccess"] = json!(true);
+                    }
                 }
                 if device.hardware_id().is_none() {
                     if let Some(code) = device.usb_code {
@@ -129,6 +134,10 @@ impl Local {
                 ohp_discovery::discover_with_local_serial(),
             ));
         }
+        if let Some(path) = path.strip_prefix("/v1/serial/") {
+            ensure!(code.is_none());
+            return self.serial_access(path, ohp_discovery::discover()?);
+        }
         let token = path.strip_prefix("/v1/connect/").context("path")?;
         let (id, when) = self.selected.get(token).context("selection")?.clone();
         ensure!(when.elapsed() < Duration::from_secs(300));
@@ -145,9 +154,22 @@ impl Local {
             .into_iter()
             .find(|d| relay::selector(d).as_deref() == Some(id.as_str()))
             .context("disconnected")?;
+        self.connect(id, &dev, code, None)
+    }
+
+    fn connect(
+        &mut self,
+        id: String,
+        dev: &ohp_discovery::Device,
+        code: Option<&str>,
+        mode: Option<&str>,
+    ) -> Result<Value> {
         let server = self.server.as_ref().context("no platform selected")?;
         let root = server.directory(&relay::directory()?);
-        let (registration, ticket) = relay::request(server, &dev, code)?;
+        let (mut registration, ticket) = relay::request(server, dev, code)?;
+        if let Some(mode) = mode.filter(|m| *m != "status") {
+            registration["initial_access"] = json!({"mode":mode});
+        }
         let state = Status::default();
         *state.lock().unwrap() = match &ticket {
             Some(v) => State::Pending(v.clone(), Instant::now()),
@@ -179,6 +201,7 @@ fn parse<'a>(
         (method == "GET" && path == "/")
             || (method != "GET"
                 && (matches!(path, "/v1/discover" | "/v1/printers" | "/v1/open-settings")
+                    || (method == "POST" && path.starts_with("/v1/serial/"))
                     || path
                         .strip_prefix("/v1/connect/")
                         .is_some_and(|v| v.len() == 32
@@ -208,6 +231,9 @@ fn parse<'a>(
                     .as_ref()
                     .is_some_and(|k| fields.get(k) == Some(&"1"))
         )
+    }
+    if path.starts_with("/v1/serial/") {
+        ensure!(origin == LOOPBACK && fields.contains_key("x-ohp-origin"));
     }
     if path == "/v1/open-settings" {
         ensure!(origin == LOOPBACK && !fields.contains_key("x-ohp-origin"));
@@ -531,6 +557,26 @@ mod tests {
         assert!(local.request(&path, None).is_err());
     }
 
+    #[test]
+    fn access_changes_are_exclusive_to_the_local_chooser() {
+        let token = relay::token();
+        let platform = "https://lab.example";
+        let request = format!(
+            "POST /v1/serial/{token} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: {LOOPBACK}\r\nX-OHP-Origin: {platform}\r\nX-OHP: 1\r\n\r\n"
+        );
+        let origins = [platform];
+        assert!(parse(&request, &origins).is_ok());
+        assert!(parse(&request.replace(LOOPBACK, platform), &origins).is_err());
+        assert!(parse(&request, &[]).is_err());
+        assert!(parse(&request.replace("X-OHP-Origin:", "X-Other:"), &origins).is_err());
+        assert!(
+            parse(
+                &request.replace("X-OHP: 1", "X-OHP: 1\r\nX-OHP-Pair: 0123456789ABCDEF"),
+                &origins
+            )
+            .is_err()
+        );
+    }
     #[test]
     fn local_cors_and_no_untrusted_sites() {
         const ORIGINS: [&str; 1] = ["https://lab.example"];
